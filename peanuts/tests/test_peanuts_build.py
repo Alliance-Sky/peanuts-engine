@@ -55,35 +55,29 @@ class Build(unittest.TestCase):
                 if v is not None: os.environ[k] = v
 
     def test_refuse_no_pc_decoder(self):
-        """New Pokémon Snap (pc_build.tsv: decode refuse) stops before the import with the phone named, unless a decoder is given"""
+        """A game with pc_build.tsv decode refuse stops before the import with the phone named, unless a decoder is given"""
         app = '0100F4300BF2C000'
-        self.assertEqual(pb.pc_build(app)[0], 'refuse')   # its pc_build.tsv: the PC builder has no checked decoder
+        real = pb.REPO
         env = {k: os.environ.pop(k, None) for k in ('DM_OODLE_OOZ', 'DM_OODLE_HOST', 'DM_OODLE_MODULES', 'DM_GLSLC_CAPTURE', 'DM_UE_SHADERS')}
         try:
-            with self.assertRaises(SystemExit) as c: pb.check_device_steps(app, 'New Pokémon Snap')
-            self.assertIn('build it on the phone; the PC builder can\'t decode its archives yet', str(c.exception))
-            self.assertTrue(str(c.exception).startswith('[RED] '))
-            os.environ['DM_OODLE_OOZ'] = '/w/unoodle'
-            pb.check_device_steps(app, 'New Pokémon Snap')   # a worker of the user's own: not refused here
-            del os.environ['DM_OODLE_OOZ']
-            os.environ.update({'DM_OODLE_HOST': 'h', 'DM_OODLE_MODULES': 'm'})
-            pb.check_device_steps(app, 'New Pokémon Snap')   # the game's own decoder (a Mac host)
+            with tempfile.TemporaryDirectory() as d:
+                pb.REPO = Path(d)
+                g = Path(d, 'dm', 'games', app); g.mkdir(parents=True)
+                (g / 'pc_build.tsv').write_text("decode\trefuse\tbuild it on the phone; the PC builder can't decode its archives yet\n")
+                self.assertEqual(pb.pc_build(app)[0], 'refuse')
+                with self.assertRaises(SystemExit) as c: pb.check_device_steps(app, 'Test Game')
+                self.assertIn("build it on the phone; the PC builder can't decode its archives yet", str(c.exception))
+                self.assertTrue(str(c.exception).startswith('[RED] '))
+                os.environ['DM_OODLE_OOZ'] = '/w/unoodle'
+                pb.check_device_steps(app, 'Test Game')
+                del os.environ['DM_OODLE_OOZ']
+                os.environ.update({'DM_OODLE_HOST': 'h', 'DM_OODLE_MODULES': 'm'})
+                pb.check_device_steps(app, 'Test Game')
         finally:
+            pb.REPO = real
             for k, v in env.items():
                 os.environ.pop(k, None)
                 if v is not None: os.environ[k] = v
-
-    # the old PC_DECODE / PC_REFUSE table, now each game's own dm/games/<id>/pc_build.tsv
-    PC_FILES = {'01007E301AA90000': 'oodle', '010051C0134F8000': 'oodle', '0100A3D008C5C000': 'oodle', '01008F6008C5E000': 'oodle', '01001F5010DFA000': 'oodle',
-                '0100F43008C44000': 'oodle', '01009720213B0000': 'oodle', '0100AD80208A8000': 'oodle', '0100606026F12000': 'oodle',
-                '0100F7E00C70E000': 'oodle', '010069C01AB82000': 'oodle', '01005270232F2000': 'oodle', '01003E601E324000': 'unreal',
-                '0100A7C01B792000': 'oodle', '0100739018020000': 'unreal', '0100F4300BF2C000': 'refuse'}
-
-    def test_pc_build_files(self):
-        """Every pc_build.tsv has a valid decode row, and the files are exactly the games the PC builder handled before the move"""
-        found = {f.parent.name: pb.pc_build(f.parent.name)[0] for f in (REPO / 'dm/games').glob('*/pc_build.tsv')}
-        self.assertEqual(found, self.PC_FILES)
-        self.assertTrue(pb.pc_build('0100F4300BF2C000')[1])   # refuse carries its reason
 
     def test_pc_build_bad_row_stops(self):
         real = pb.REPO

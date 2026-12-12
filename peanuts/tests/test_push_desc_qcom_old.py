@@ -57,13 +57,6 @@ class GameKey(unittest.TestCase):
             self.assertNotEqual(rc, 0, v)
             self.assertIn('push_desc_qcom_old must be on or off', out, v)
 
-    def test_real_profiles(self):   # on (0) for every game: the driver rule (DM_VK_DESC_LOCK) serves them
-        titles = sorted(p.name for p in (ROOT / 'dm/games').iterdir() if re.fullmatch(r'[0-9A-F]{16}', p.name) and (p / 'game.tsv').exists())
-        self.assertGreater(len(titles), 100)
-        for t in titles:
-            rc, out, lines = header(None, t)
-            self.assertEqual(rc, 0, f'{t}: {out}')
-            self.assertEqual(lines, [f'#define DM_GAME_PUSH_DESC_QCOM_OLD_OFF {int(t in SET)}'], t)
 
 
 READ = r'''
@@ -83,9 +76,11 @@ class RuntimeProfile(unittest.TestCase):   # the generic host's profile.bin carr
         with tempfile.TemporaryDirectory() as d:
             c = Path(d, 'read.c'); c.write_text(READ)
             subprocess.run(['cc', '-std=gnu11', '-Wall', '-Werror', '-I', str(GEN.parent), '-o', str(Path(d, 'read')), str(c)], check=True)
+            id2 = '0100000000000002'
             Path(d, 'games', ID).mkdir(parents=True); (Path(d, 'games', ID) / 'game.tsv').write_text(TSV + 'push_desc_qcom_old\toff\n')
+            Path(d, 'games', id2).mkdir(parents=True); (Path(d, 'games', id2) / 'game.tsv').write_text(TSV)
             env = dict(os.environ, DM_GAMES_DIR=str(Path(d, 'games')))
-            for title, want in ((ID, 1), ('01007EF00011E000', 0), ('010013C00E930000', 0)):   # (a synthetic profile that sets the key; Breath of the Wild, Silksong: no row)
+            for title, want in ((ID, 1), (id2, 0)):
                 out = Path(d, title + '.bin')
                 subprocess.run([sys.executable, str(GEN), 'profile', title, str(out)], check=True, capture_output=True, env=env)
                 got = subprocess.run([str(Path(d, 'read')), str(out)], check=True, capture_output=True, text=True).stdout

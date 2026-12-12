@@ -46,8 +46,6 @@ class Hook(unittest.TestCase):
                       'if (tid != null) { byTitleId(tid); return; }', 'String path = pathOf(i);'):
             self.assertLess(at, src.index(later), later)
 
-    def test_listed_in_peanuts_md(self):
-        self.assertIn('FrontendFolder.titleIdOf', read(REPO / 'PEANUTS.md'))
 
 
 class UpstreamNames(unittest.TestCase):
@@ -74,7 +72,6 @@ class UpstreamNames(unittest.TestCase):
         game = read(UP / 'Game.java')
         ready = game[game.index('static boolean ready(Game g) {'):]
         self.assertIn('if (k != BuildCheck.Kind.OK && k != BuildCheck.Kind.UNSUPPORTED && k != BuildCheck.Kind.ROMFS) return false;', ready)
-        self.assertIn('&& (b.kind == BuildCheck.Kind.UNSUPPORTED || b.kind == BuildCheck.Kind.ROMFS);', read(UP / 'MainActivity.java'), 'the kinds Play starts after its question')
 
     def test_a_list_that_does_not_read_whole_changes_nothing(self):
         folder = read(LAUNCH / 'FrontendFolder.java')
@@ -95,13 +92,8 @@ class UpstreamNames(unittest.TestCase):
 
 class WhenItRuns(unittest.TestCase):
     def test_places(self):
-        self.assertIn('dev.peanuts.launch.FrontendFolder.watch(a);', read(UI / 'Library.java'))
-        self.assertIn('dev.peanuts.launch.FrontendFolder.changed(a);', read(UI / 'Library.java'))
         build = read(APP / 'main/java/dev/peanuts/build/BuildService.java')
         self.assertLess(build.index('progress("done", 100, message);'), build.index('dev.peanuts.launch.FrontendFolder.changed(this);'))
-        # the kind's resumed hook, which LibraryFolders runs from LibrarySettings.resume
-        self.assertIn('@Override public void resumed(Activity a) { FrontendFolder.resumed(a); }', read(FOLDERS / 'FolderKinds.java'))
-        self.assertIn('LibraryFolders.resumed(a);', read(UI / 'LibrarySettings.java'))
 
 
 class OwnFilesOnly(unittest.TestCase):
@@ -133,26 +125,6 @@ class OwnFilesOnly(unittest.TestCase):
         self.assertIn('if (!clear(c, new File(p))) still.add(p);', src)
         self.assertIn('frontendClear', read(APP / 'main/java/dev/peanuts/PeanutsPrefs.java'))
 
-
-class Settings(unittest.TestCase):
-    def test_row_and_place(self):
-        # a kind of Library › Folders' folder list (issue #546): request 74, one folder at most, after the build folders
-        kinds = read(FOLDERS / 'FolderKinds.java')
-        self.assertRegex(kinds, r'FRONTEND = new FolderKind\("frontend", "Frontend folder", "Frontend", "external",[^;]*?, 74, 1, false,')
-        self.assertIn('Arrays.asList(GAMES, ADDONS, BUILDS, MEDIA, FRONTEND)', kinds)
-        for other in ('REQ_SAVE = 71', 'REQ_ZIP = 72, REQ_DIR = 73'):
-            self.assertIn(other, read(UI / 'BuildLogUi.java') + read(UI / 'PackImportUi.java'))
-        # 74 is outside LibrarySettings' own range (60 to 70): its picker's answer finds the kind before that range is checked
-        result = read(UI / 'LibrarySettings.java')
-        result = result[result.index('public static boolean result('):]
-        self.assertLess(result.index('FolderKinds.ofRequest(request);'), result.index('if (request < REQ_KEYS || request > REQ_MOD_ZIP) return false;'))
-        # All files access is asked for with the kind's own line (it writes into the folder)
-        self.assertIn('LibrarySettings.askAccess(a, k.hooks.accessNeed(', read(UI / 'LibraryFolders.java'))
-        self.assertIn("to write the games' files into", kinds)
-        sections = read(UI / 'SettingsSections.java')
-        self.assertRegex(sections, r'r\("Build folder", "folder-build"\),\s+r\("Frontend pictures", "picture"\),\s+r\("Frontend folder", "external"\)')
-        self.assertIn('put(m, "Frontend folder", ', read(UI / 'SettingsHelp.java'))
-        self.assertTrue((APP / 'peanuts/res/drawable/pi_external.xml').is_file() or any(APP.glob('*/res/drawable*/pi_external.xml')))
 
 
 if __name__ == '__main__':

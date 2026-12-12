@@ -106,10 +106,21 @@ class InputFile:
 
 def import_shader_split():
     """shader_split loads a game profile at import: any profile does (its readers do not depend on it); DM_GAME is put back after, as other tests expect no default game"""
-    had = os.environ.get('DM_GAME'); os.environ['DM_GAME'] = had or '010015100B514000'
-    try: return importlib.import_module('shader_split')
+    import tempfile
+    saved = {k: os.environ.get(k) for k in ('DM_GAME', 'DM_GAMES_DIR')}
+    try:
+        with tempfile.TemporaryDirectory() as gd:
+            tid = saved['DM_GAME'] or '010015100B514000'
+            p = Path(gd, tid); p.mkdir()
+            (p / 'game.tsv').write_text('name\tTest\nshader_note\ttest\n')
+            os.environ['DM_GAME'] = tid
+            if not saved['DM_GAMES_DIR']:
+                os.environ['DM_GAMES_DIR'] = gd
+            return importlib.import_module('shader_split')
     finally:
-        if had is None: del os.environ['DM_GAME']
+        for k, v in saved.items():
+            if v is None: os.environ.pop(k, None)
+            else: os.environ[k] = v
 
 
 class Broken(AssertionError):

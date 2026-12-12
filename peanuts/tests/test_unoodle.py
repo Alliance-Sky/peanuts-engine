@@ -137,16 +137,20 @@ class UnoodleLibrary(Unoodle):
 
     def test_the_split_starts_it(self):
         """shader_split.py's oodle_ask with DM_OODLE_OOZ_LIB and DM_UE_HOST, as PackService sets them: Kraken, Mermaid and Leviathan block headers"""
-        keep = {k: os.environ.get(k) for k in ('DM_OODLE_OOZ', 'DM_OODLE_OOZ_LIB', 'DM_UE_HOST', 'DM_GAME', 'DM_SPLIT_DECODER_OFF')}
+        keep = {k: os.environ.get(k) for k in ('DM_OODLE_OOZ', 'DM_OODLE_OOZ_LIB', 'DM_UE_HOST', 'DM_GAME', 'DM_GAMES_DIR', 'DM_SPLIT_DECODER_OFF')}
         try:
-            os.environ.pop('DM_OODLE_OOZ', None); os.environ.pop('DM_SPLIT_DECODER_OFF', None)
-            os.environ.update(DM_OODLE_OOZ_LIB=self.exe, DM_UE_HOST=sys.executable, DM_GAME='01005270232F2000')
-            sys.path.insert(0, str(REPO / 'dm' / 'tools'))
-            import shader_split
-            body = bytes(range(256)) * 5
-            for kind in (6, 10, 12): self.assertEqual(shader_split.oodle_ask(stored(body, kind), len(body)), (body, False))
-            self.assertEqual(shader_split._OODLE[0].args[-1], self.exe)
-            shader_split.oodle_close()
+            with tempfile.TemporaryDirectory() as gdir:
+                tid = '01005270232F2000'
+                p = Path(gdir, tid); p.mkdir()
+                (p / 'game.tsv').write_text('name\tTest\nshader_note\ttest\n')
+                os.environ.pop('DM_OODLE_OOZ', None); os.environ.pop('DM_SPLIT_DECODER_OFF', None)
+                os.environ.update(DM_OODLE_OOZ_LIB=self.exe, DM_UE_HOST=sys.executable, DM_GAME=tid, DM_GAMES_DIR=gdir)
+                sys.path.insert(0, str(REPO / 'dm' / 'tools'))
+                import shader_split
+                body = bytes(range(256)) * 5
+                for kind in (6, 10, 12): self.assertEqual(shader_split.oodle_ask(stored(body, kind), len(body)), (body, False))
+                self.assertEqual(shader_split._OODLE[0].args[-1], self.exe)
+                shader_split.oodle_close()
         finally:
             for k, v in keep.items():
                 if v is None: os.environ.pop(k, None)

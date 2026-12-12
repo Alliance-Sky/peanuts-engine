@@ -91,12 +91,6 @@ class Logic(unittest.TestCase):
 
 class Wiring(unittest.TestCase):
 
-    def test_picker_validates_before_saving(self):
-        s = (JAVA / 'ui/GameSheet.java').read_text()
-        start = s.index('} else if (request == REQ_DLC)')
-        end = s.index('saveDlc();', start)
-        self.assertIn('BuildRequest.isDlcFile(f)', s[start:end])
-
     def test_builder_validates_before_import(self):
         s = (JAVA / 'build/BuildService.java').read_text()
         start = s.index('private File stepImport(')

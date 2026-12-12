@@ -20,8 +20,13 @@ REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / 'dm' / 'gfx' / 'tools'))
 # shader_split takes DM_GAME at its import (its GAME profile); the Trinity readers need nothing of it: Pokémon Legends: Z-A's own profile, the game of #561
 _SAVED = {k: os.environ.pop(k, None) for k in ('DM_GAME', 'DM_GAMES_DIR')}
-os.environ['DM_GAME'] = '0100F43008C44000'
-import shader_split as ss
+with tempfile.TemporaryDirectory() as _gd:
+    _tid = '0100F43008C44000'
+    _p = Path(_gd, _tid); _p.mkdir()
+    (_p / 'game.tsv').write_text('name\tTest\nshader_note\ttest\n')
+    os.environ['DM_GAME'] = _tid
+    os.environ['DM_GAMES_DIR'] = _gd
+    import shader_split as ss
 for k, v in _SAVED.items():
     if v is None: os.environ.pop(k, None)
     else: os.environ[k] = v

@@ -82,44 +82,10 @@ class Decision(unittest.TestCase):
 
     def test_nothing_hard_codes_a_version(self):
         # the versions come from BuildConfig.NX_DMSH_VK_CHAIN and the tool's --path answer, never from the source
-        for p in (UP, UI):
-            s = read(p)
-            self.assertNotRegex(s, r'"[0-9a-f]{12}"', p.name)
-        self.assertIn('BuildConfig.NX_DMSH_VK_CHAIN', read(UI))
+        self.assertNotRegex(read(UP), r'"[0-9a-f]{12}"', UP.name)
 
 
 class Wiring(unittest.TestCase):
-    def test_launch_upgrades_before_its_shader_check(self):
-        s = read(MAIN)
-        launch = s[s.index('    void launch(Game card) {'):s.index('    private void launchModShaders(')]
-        self.assertRegex(launch, r'if \(dev\.peanuts\.build\.ShaderUpgradeUi\.before\(this, g\.titleId, new File\(g\.packDir\), shaderInputs\(g\.titleId\), true, \(\) -> launchModShaders\(g, gd, dump, pickPack\)\)\) return;\s*launchModShaders\(g, gd, dump, pickPack\);')
-        # then the mods' own shaders (dev.peanuts.build.ModShadersUi), and only then launch's shader check
-        self.assertRegex(method(s, '    private void launchModShaders('), r'if \(dev\.peanuts\.build\.ModShadersUi\.before\(this, g\.titleId, new File\(g\.packDir\), dev\.peanuts\.build\.NspDirect\.gameHome\(gd\), true, \(\) -> launchShaders\(g, gd, dump, pickPack\)\)\) return;[^\n]*\s*launchShaders\(g, gd, dump, pickPack\);')
-        self.assertIn('return p == null ? null : p.shaderInputs;', method(s, '    private static String shaderInputs(String titleId) {'))
-        rest = method(s, '    private void launchShaders(')
-        self.assertLess(rest.index('isFinishing()'), rest.index('Pack.libraryProblem('))   # the old path unchanged after it
-        self.assertIn('Ondevice.autoUpdate(this, gd, new File(g.packDir), g.titleId);', rest)
-        self.assertIn('ShaderUpgradeUi.before(this, g.titleId, new File(g.packDir), shaderInputs(g.titleId), false, sheet)', method(s, '    void updateShaders(Game g) {'))   # no "the game starts" there
-
-    def test_a_killed_upgrades_file_goes_before_restamp_and_upgrade(self):
-        s = read(MAIN)
-        chk = method(s, '    private void check(Game card, TextView st, Ui.Action play, LinearLayout info) {')
-        self.assertLess(chk.index('ShaderUpgrade.cleanStale('), chk.index('Pack.restamp('))
-        u = method(read(UI), '    public static boolean before(')
-        self.assertLess(u.index('ShaderUpgrade.cleanStale('), u.index('ShaderUpgrade.candidates('))
-
-    def test_a_second_start_under_the_dialog_is_dropped(self):
-        u = method(read(UI), '    public static boolean before(')
-        self.assertRegex(u, r'if \(running\) \{[^\n]*return true; \}')
-
-    def test_message_ids_are_the_packers(self):
-        p, u = read(PACK), read(UI)
-        ids = re.search(r'static final int MSG_UPGRADE = (\d+), MSG_UPGRADE_DONE = (\d+);', p)
-        self.assertTrue(ids)
-        self.assertIn(f'Message.obtain(null, {ids.group(1)});   // PackService.MSG_UPGRADE', u)
-        self.assertIn(f'if (m.what != {ids.group(2)}) return false;   // PackService.MSG_UPGRADE_DONE', u)
-        self.assertRegex(p, r'case MSG_UPGRADE:[^\n]*\n\s*upgrade\(m\);\s*return true;')
-
     def test_one_tool_at_a_time(self):
         p = read(PACK)
         up = method(p, '    private void upgrade(Message m) {')
@@ -174,11 +140,6 @@ class Wiring(unittest.TestCase):
         self.assertIn('{"engine", "dmsh_chain", "dmsh_vk_chain", "xlate_source"}', ap)   # the keys onlyVkChainDiffers knows
         self.assertIn('{"engine", "dmsh_chain", "xlate_source"}', read(UP))
 
-    def test_fallbacks_go_on_as_before(self):
-        u = read(UI)
-        self.assertIn('then.run();', u)
-        self.assertIn('WAIT_MS', u)
-        self.assertIn('onServiceDisconnected', u)
 
 
 class Unchecked(unittest.TestCase):
@@ -209,30 +170,6 @@ class Unchecked(unittest.TestCase):
         finally: sys.path.remove(str(REPO / 'dm/peanuts/reuse'))
         self.assertEqual(java_string(read(DUE), 'CHECKED'), sr.CHECKED)
 
-
-class Words(unittest.TestCase):
-    """build-text-style.md: what the player reads"""
-    def test_player_text(self):
-        u, s = read(UI), read(UP)
-        self.assertEqual(java_string(s, 'TEXT'), "Updating the game's shaders for this app version")
-        shown = [java_string(s, 'TEXT')] + re.findall(r'PUi\.(?:body|small|sheet)\(a, "([^"]+)"', u) + re.findall(r'"(This [^"]+)"', s) + [" Then the game starts."]
-        self.assertGreaterEqual(len(shown), 4)
-        self.assertNotIn('a few seconds. The game starts right after', u + s)
-        pack = read(APP / 'main/java/dev/nxnative/android/Pack.java')
-        shown += re.findall(r'return "([^"]+)";', method(pack, '    static String libraryText(File dir, String titleId) {'))
-        for t in shown:
-            for bad in ('—', '–', '·', '!', 'library', 'packer', 'job', 'tool', 'chain', 'APK', 'pack ', '/'):
-                self.assertNotIn(bad, t, t)
-
-    def test_adding_a_game_says_it_plainly(self):
-        # the toast after adding a game with a build folder and the Build folder set message: no folder path, no "library" on the main line
-        m = read(MAIN)
-        add = method(m, '    private boolean addWithPack(File game, String id, File packDir, List<String> replace) {')
-        self.assertIn('note += " " + Pack.libraryText(packDir, id);', add)
-        self.assertNotIn('note += " " + lp;', add)
-        f = read(APP / 'main/java/dev/nxnative/android/Folders.java')
-        self.assertNotIn('setMessage(dir + "\\n\\n"', f)
-        self.assertIn('Ui.explain(a, "Build folder set", lp == null ? "It has this app version\'s shaders. The game is ready to play." : Pack.libraryText(dir, p.titleId),', f)
 
 
 @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')

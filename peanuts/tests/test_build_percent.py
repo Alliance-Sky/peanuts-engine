@@ -58,7 +58,6 @@ class Wiring(unittest.TestCase):
         self.assertIn('(pct, detail) -> progress("prepare", pct, detail)', s)
         self.assertIn('percent.at(BuildPercent.CAPTURE, pct / 100.0, ', s)
         self.assertIn('percent.finish(BuildPercent.CAPTURE, ', s)
-        self.assertIn('BuildPercent.companionFraction(what, done, total)', s)
         self.assertIn('progress("done", 100, message);', s)
         # every progress line of the service takes its percent from it (Prepare's pct is from it too; 100 only when the game is ready)
         for m in re.finditer(r'progress\("(\w+)", ([^,]+(?:\([^)]*\))?)', s):

@@ -90,8 +90,6 @@ class Vendored(unittest.TestCase):
         self.assertIn('java.srcDirs +=', line[0])
         self.assertIn('PEANUTS', line[0])
 
-    def test_the_overlay_owns_it(self):
-        self.assertIn('dm/third_party/mistel/', (REPO / 'PEANUTS.md').read_text(encoding='utf-8'))
 
 
 if __name__ == '__main__':

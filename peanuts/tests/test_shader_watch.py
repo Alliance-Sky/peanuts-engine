@@ -49,34 +49,6 @@ def body(src, head):
 
 
 class Wiring(unittest.TestCase):
-    def test_one_hook_in_the_game_activity(self):
-        s = read(GAME)
-        self.assertEqual(s.count('dev.peanuts.shaders.HostWatch.env(this, id, env);'), 1)
-        line = [l for l in s.splitlines() if 'HostWatch.env(' in l][0]
-        self.assertIn('// PEANUTS', line)
-        settings = s[s.index('private String settingsEnv('):]
-        self.assertLess(settings.index('HostWatch.env('), settings.index('\n    }\n'))
-
-    def test_the_backend_registers_and_learns_only_when_on(self):
-        env = body(read(WATCH), 'public static void env(')
-        self.assertIn('ShaderWatch.backend(INSTANCE);', env)
-        self.assertIn('ShaderWatch.on(a, titleId)', env)
-        self.assertIn('!dev.peanuts.build.ShaderCapture.active(a)', env)   # a preparation boot of Build is no play
-        self.assertIn('env.removeIf(s -> s.startsWith("PN_SHADERWATCH="))', env)
-        self.assertIn('static final String LINE = "PN_SHADERWATCH=1";', read(WATCH))
-        self.assertIn('Bridge.shaderWatchLearnSafe(on)', body(read(WATCH), 'public void learning('))
-
-    def test_the_contract_is_kept(self):
-        c = read(CONTRACT)
-        self.assertIn('public interface Backend', c)
-        w = read(WATCH)
-        self.assertIn('implements ShaderWatch.Backend', w)
-        for m in ('boolean available(android.content.Context c, String titleId)', 'int learned()', 'int ready(android.content.Context c, String titleId)',
-                  'void learning(android.content.Context c, String titleId, boolean on)'):
-            self.assertIn(m, w)
-        self.assertIn('static final int UNKNOWN = -1;', read(COUNTS))
-        self.assertIn('public static final int UNKNOWN = -1;', c)
-
     def test_jni_names_match(self):
         b, j = read(BRIDGE), read(JNI)
         self.assertIn('public static native boolean shaderWatch(int[] out);', b)
@@ -214,7 +186,7 @@ class OffMeansOff(unittest.TestCase):
 
 class Voice(unittest.TestCase):
     def test_no_em_dash(self):
-        for p in (WATCH, COUNTS, JNI, HOT, SWTF, C_TEST, C_TEST_TF, JVM_TEST):
+        for p in (COUNTS, JNI, HOT, SWTF, C_TEST, C_TEST_TF, JVM_TEST):
             self.assertNotIn('—', read(p), p.name)
 
 

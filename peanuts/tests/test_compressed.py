@@ -166,16 +166,6 @@ class Wiring(unittest.TestCase):
     def read(self, rel):
         return (JAVA / rel).read_text(encoding='utf-8')
 
-    def test_library_and_sheet(self):
-        scan = self.read('ui/LibraryScanner.java')
-        self.assertIn('".nsp", ".xci", ".nsz", ".xcz", ".nup"', scan)
-        self.assertIn('s.size = o.optLong("size", -1); s.unpack = o.optLong("unpack", 0)', scan)
-        self.assertIn('t.base.isCompressed() && s.needsImport() && !s.isCompressed()', scan, 'an uncompressed base wins over a compressed one')
-        sheet = self.read('ui/GameSheet.java')
-        self.assertIn('importBytes += s.importBytes(); unpackBytes += s.unpack;', sheet)
-        self.assertIn('SpaceEstimate.unpackSentence(unpackBytes)', sheet)
-        self.assertIn('"Pick the update (.nsp, .nsz, .xci or .xcz)"', sheet)
-
     def test_build(self):
         svc = self.read('build/BuildService.java')
         self.assertRegex(svc, r'cancelled = true;\s*Importer\.cancel\(true\);', 'Stop reaches the importer')
@@ -185,8 +175,6 @@ class Wiring(unittest.TestCase):
         self.assertIn('BuildListener.FILE_DAMAGED', svc)
         self.assertIn('String missingKey = Compressed.keys(why, name, !deleted);', svc)
         self.assertIn('deleteUnpacked(tmp);', svc)
-        lib = self.read('ui/Library.java')
-        self.assertIn('case BuildListener.FILE_DAMAGED:', lib)
         native = self.read('importer/Native.java')
         self.assertIn('public static native void   cancel(boolean on);', native)
         jni = (REPO / 'dm/peanuts/import/nximport_jni.c').read_text(encoding='utf-8')

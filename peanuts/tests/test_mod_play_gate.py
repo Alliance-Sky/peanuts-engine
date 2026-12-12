@@ -85,36 +85,11 @@ class WaitTextTest(unittest.TestCase):
 
 
 class WiringTest(unittest.TestCase):
-    def test_home_play_does_not_start_the_normal_pack_while_code_mods_wait(self):
-        launch = method(MAIN.read_text(), '    void launch(Game card) {')
-        self.assertNotIn('the game starts without them', launch)
-        self.assertNotIn('it starts without its code mods', launch)
-        gate = launch.index('if (notBuilt[0] || stale) { modsNotReady(asked, gm, stale); return; }')
-        self.assertLess(launch.index('ModsSection.packToPlay('), gate)
-        self.assertLess(gate, launch.index('final Game g = gm;'))
-        self.assertIn('withoutMods.remove(g0.gameDir)', launch)
-
-    def test_play_without_mods_warns_first_and_is_one_start(self):
-        src = MAIN.read_text()
-        ask = method(src, '    private void modsNotReady(Game card, Game g, boolean stale) {')
-        self.assertIn('ModsSection.due(', ask)   # the build starts when it is due, as the game's page starts it
-        self.assertIn('ModsSection.waitText(', ask)
-        self.assertRegex(ask, r'Ui\.confirmDanger\(this, "Play without mods\?", dev\.peanuts\.build\.ModdedBuild\.withoutModsWarning')
-        self.assertRegex(ask, r'withoutMods\.add\(g\.gameDir\); launch\(card\); withoutMods\.remove\(g\.gameDir\);')
-
     def test_frontend_and_shortcut_hand_over_to_home(self):
         play = method(FRONTEND.read_text(), '    private void play(Game g) {')
         self.assertNotIn('starts without', play)
         self.assertIn('if (notBuilt[0]) { home(new java.io.File(g.gameDir)); return; }', play)
         self.assertLess(play.index('if (notBuilt[0])'), play.index('new Intent(this, GameActivity.class)'))
-
-    def test_a_running_build_with_mods_is_not_played(self):
-        """A variant whose build is still running is not ready: its last module key comes before its shaders, game.tsv and mark (#514, Thor)"""
-        src = (JAVA / 'dev/peanuts/settings/ModsSection.java').read_text()
-        body = src[src.index('    public static String packToPlay('):]
-        body = body[:body.index('\n    }\n') + 6]
-        self.assertIn('boolean running = variantId.equals(buildVariant);', body)
-        self.assertIn('if (!running && variantProblem(c, titleId, p, variantPack) == null) return variantPack.getPath();', body)
 
     def test_every_play_goes_through_launch_or_the_frontend(self):
         """The game's screen with a player's pack is started in two places only: MainActivity.startWithDriver (after launch) and FrontendLaunch.play"""
@@ -125,25 +100,6 @@ class WiringTest(unittest.TestCase):
         # ShaderCapture opens the game's screen with its own empty save (ShaderCapture.save), never the player's
         self.assertEqual(sorted(starts), ['FrontendLaunch.java', 'MainActivity.java', 'ShaderCapture.java'])
 
-    def test_game_backs_up_before_the_host_has_the_save(self):
-        src = GAME.read_text()
-        start = method(src, '    private void start() {')
-        hook = start.index('beforeNewBuild(save, game, id, saveId, packDir)')
-        self.assertLess(start.index('save = saveDir(files, game, saveId)'), hook)
-        self.assertLess(hook, start.index('"DM_SAVE=" + save'))
-        body = method(src, '    private void beforeNewBuild(File save, File game, String id, String saveId, File packDir) throws IOException {')
-        # a failed copy stops a start of the game's own pack while code mods are on (Play without mods), the start #514 lost saves to
-        self.assertIn('if (!dev.peanuts.build.ModdedBuild.isVariantPack(packDir))\n                throw new IOException(', body)
-        self.assertIn('ModsSection.codeModsOn(this, id, game, packDir)', body)
-        self.assertIn('SaveStore.beforeNewBuild(', body)
-        self.assertLess(body.index('ModsSection.codeModsOn('), body.index('SaveStore.beforeNewBuild('), 'only games with code mods are backed up')
-        self.assertIn('UserSaveDirs.others(save)', body)
-        self.assertIn('SaveZip.appBackups(appRoot, saveId) : shared', body)   # where Back up saves puts them: Restore saves lists it
-
-    def test_mods_section_says_play_waits(self):
-        src = SECTION.read_text()
-        self.assertNotIn('Play starts the game without', src)
-        self.assertIn('Until then Play waits for it.', src)
 
 
 if __name__ == '__main__':

@@ -17,10 +17,17 @@ from unittest import mock
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / 'dm/gfx/tools'))
-_had = os.environ.get('DM_GAME'); os.environ['DM_GAME'] = '01007BB017812000'   # shader_split loads a profile at import; other tests expect no default game
-import shader_split as ss   # its magics and skey; the splits below run it as a program, on this test's own profile
-if _had is None: del os.environ['DM_GAME']
-else: os.environ['DM_GAME'] = _had
+_had = {k: os.environ.pop(k, None) for k in ('DM_GAME', 'DM_GAMES_DIR')}
+with tempfile.TemporaryDirectory() as _gd:
+    _tid = '01007BB017812000'
+    _p = Path(_gd, _tid); _p.mkdir()
+    (_p / 'game.tsv').write_text('name\tTest\nshader_note\ttest\n')
+    os.environ['DM_GAME'] = _tid
+    os.environ['DM_GAMES_DIR'] = _gd
+    import shader_split as ss   # its magics and skey; the splits below run it as a program, on this test's own profile
+for _k, _v in _had.items():
+    if _v is None: os.environ.pop(_k, None)
+    else: os.environ[_k] = _v
 
 GAME = '0100F00DF00D0000'   # a profile only this test has (DM_GAMES_DIR)
 BUILD = bytes(range(0x10, 0x20))
