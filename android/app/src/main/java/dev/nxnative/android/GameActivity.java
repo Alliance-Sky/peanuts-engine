@@ -1962,7 +1962,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     void exitGame() { end(); }
     void takeScreenshot() { if (controls != null && controls.onCapture != null) controls.onCapture.run(); }
     void editTouchLayout() { controls.startEditLayout(); }
-    void setTouchMode(int m) { Prefs.open(this, "touch_controls").edit().putInt(ControllerSettings.gameKey("mode", titleId()), m).commit(); if (controls != null) controls.setMode(m); }
+    void setTouchMode(int m) { Prefs.open(this, "touch_controls").edit().putInt(dev.peanuts.touch.ControllerSettings.gameKey("mode", titleId()), m).commit(); if (controls != null) controls.setMode(m); }
     void releaseInputForPanel() { releaseGameInput(); }
     String gameTitleId() { return titleId(); }
     void refreshTouchControls() { if (controls != null) controls.refreshPrefs(); }
