@@ -54,7 +54,9 @@ final class GameCapture {
         ContentValues v = new ContentValues();
         v.put(MediaStore.Images.Media.DISPLAY_NAME, name + ".png");
         v.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
-        v.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Peanuts");
+        String folder = a.getApplicationInfo().loadLabel(a.getPackageManager()).toString().replaceAll("[^A-Za-z0-9._-]", "");
+        if (folder.isEmpty()) folder = "StandaloneGame";
+        v.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/" + folder);
         v.put(MediaStore.Images.Media.IS_PENDING, 1);
         Uri uri = null;
         try {
@@ -66,7 +68,7 @@ final class GameCapture {
             v.clear();
             v.put(MediaStore.Images.Media.IS_PENDING, 0);
             a.getContentResolver().update(uri, v, null, null);
-            Native.note("capture: saved Pictures/Peanuts/" + name + ".png");
+            Native.note("capture: saved Pictures/" + folder + "/" + name + ".png");
             return true;
         } catch (java.io.IOException | RuntimeException e) {
             Native.note("capture: not saved: " + e);

@@ -73,6 +73,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     // The in-game panel with a controller (PadPanel): the open / close combination; the pad keys the host holds down (released when the panel opens: releaseGameInput),
     // and the keys the panel took a press of (their release is the panel's too, also after it closed)
     private PadPanel.Combo combo = new PadPanel.Combo(PadPanel.OPEN_BOTH);
+    private InGameSidePanel sidePanel;
+    private final Runnable comboTick = () -> {
+        if (sidePanel != null && combo.fire(android.os.SystemClock.uptimeMillis())) sidePanel.toggle(true);
+    };
     private final HashMap<Integer, HashSet<Integer>> gameKeys = new HashMap<>();
     private final HashSet<Integer> panelKeys = new HashSet<>();
     private File log;
@@ -160,6 +164,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         pausedView.setVisibility(View.GONE);
         pausedView.setOnClickListener(v -> unpause());
         root.addView(pausedView, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        if (!dev.peanuts.build.ShaderCapture.active(this)) {
+            sidePanel = new InGameSidePanel(this);
+            sidePanel.attach(root);
+        }
         panelHint(root);
         dev.peanuts.build.ShaderCapture.cover(this, root);   // PEANUTS: internal shader preparation stays behind a progress screen
         root.setOnApplyWindowInsetsListener((v, in) -> { insetOverlay(in); return in; });   // again whenever the insets change (a turn, a fold)
@@ -1882,6 +1890,15 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         // through it and the game gets no pad keys. A key the panel took a press of stays the panel's until it comes up
         int k = e.getKeyCode();
         boolean down = e.getAction() == KeyEvent.ACTION_DOWN, up = e.getAction() == KeyEvent.ACTION_UP;
+        if (sidePanel != null && gamepad(e.getSource()) && (down || up)) {
+            int cr = combo.key(k, down, e.getRepeatCount(), e.getEventTime());
+            ui.removeCallbacks(comboTick);
+            long due = combo.due();
+            if (due >= 0) ui.postDelayed(comboTick, Math.max(0L, due - e.getEventTime()));
+            if (cr == PadPanel.TOGGLE) { sidePanel.toggle(true); return true; }
+            if (cr == PadPanel.EAT) return true;
+            if (sidePanel.isOpen()) return sidePanel.onGamepadKey(e);
+        }
                 if (paused && gamepad(e.getSource())) {   // paused: A or Start continues; no pad key reaches the game
             if (e.getAction() == KeyEvent.ACTION_UP && (e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_A || e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_START)) unpause();
             return true;
@@ -1934,12 +1951,35 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     /** Back (the phone's button or its edge swipe) opens and closes the in-game panel, which has Stop; while the controller applet's join screen shows, it cancels that */
     @SuppressWarnings("deprecation")
-    @Override public void onBackPressed() { if (prewarming) return; if (dev.peanuts.build.ShaderCapture.active(this)) { dev.peanuts.build.ShaderCapture.cancel(this); return; } if (CtrlScreen.back()) return; end(); }
+    @Override public void onBackPressed() { if (prewarming) return; if (dev.peanuts.build.ShaderCapture.active(this)) { dev.peanuts.build.ShaderCapture.cancel(this); return; } if (CtrlScreen.back()) return; if (sidePanel != null) { sidePanel.toggle(false); return; } end(); }
 
     // For CtrlScreen: the view tree it goes into (under the in-game panel); whether the on-screen controls may take player 1 (they are not Off, and the device has
     // no controls of its own, as a phone); the on-screen controls kept shown beside controllers while they are player 1
     FrameLayout rootView() { return rootView; }
-    View panelView() { return null; }
+    View panelView() { return sidePanel; }
+    boolean isPaused() { return paused; }
+    void togglePause() { if (paused) unpause(); else pause(); }
+    void exitGame() { end(); }
+    void takeScreenshot() { GameCapture.take(this, surface, controls.pictureRect(), getIntent().getStringExtra("name")); }
+    void editTouchLayout() { controls.startEditLayout(); }
+    void setTouchMode(int m) { TouchControls.mode(this, titleId(), m); controls.setMode(m); }
+    void releaseInputForPanel() { releaseGameInput(); }
+    String gameTitleId() { return titleId(); }
+    void refreshTouchControls() { if (controls != null) controls.refreshPrefs(); }
+    float picturePosition() { return controls != null ? controls.picturePosition() : 0.5f; }
+    void setPicturePosition(float y) { if (controls != null) controls.setPicturePosition(y); }
+    void refreshPanelCombo() { combo = new PadPanel.Combo(Prefs.panelPad(this)); }
+    File activeSaveDir() {
+        String p = Prefs.folder(this, "save_" + titleId());
+        File base = p != null ? new File(p) : AppStorage.save(this, titleId());
+        return Users.saveDir(base, Users.defaultUid(this));
+    }
+    File activeBackupsDir() {
+        Game g = game();
+        File shared = g != null && g.gameDir != null ? Prefs.backupsDir(new File(g.gameDir), titleId()) : null;
+        return (shared != null && !SaveZip.export(shared, AppStorage.root(this), SaveZip.writable(shared)))
+                ? shared : SaveZip.appBackups(AppStorage.root(this), titleId());
+    }
     boolean touchOffered() {
         if (TouchControls.mode(this, titleId()) == TouchControls.MODE_OFF || !controls.available()) return false;   // the game's own Show when it has one
         for (PadOrder.Pad p : gamepads()) if (PadOrder.own(p)) return false;
