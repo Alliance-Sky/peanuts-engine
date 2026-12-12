@@ -1960,9 +1960,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     boolean isPaused() { return paused; }
     void togglePause() { if (paused) unpause(); else pause(); }
     void exitGame() { end(); }
-    void takeScreenshot() { GameCapture.take(this, surface, controls.pictureRect(), getIntent().getStringExtra("name")); }
+    void takeScreenshot() { if (controls != null && controls.onCapture != null) controls.onCapture.run(); }
     void editTouchLayout() { controls.startEditLayout(); }
-    void setTouchMode(int m) { TouchControls.mode(this, titleId(), m); controls.setMode(m); }
+    void setTouchMode(int m) { Prefs.open(this, "touch_controls").edit().putInt(ControllerSettings.gameKey("mode", titleId()), m).commit(); if (controls != null) controls.setMode(m); }
     void releaseInputForPanel() { releaseGameInput(); }
     String gameTitleId() { return titleId(); }
     void refreshTouchControls() { if (controls != null) controls.refreshPrefs(); }
