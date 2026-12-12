@@ -1,0 +1,16 @@
+# Linux environment for the Android packer (scripts/pack_android.py, peanuts/scripts/peanuts-build.sh):
+# Python 3.14 (zstd), Capstone 5, lz4, zbic, SPIRV-Tools (spirv-val), fonttools, and the .NET 10 runtime.
+# Create with:
+#   micromamba create -p <env-dir> -f android/environment.yml
+name: bananative
+channels: [conda-forge]
+dependencies:
+  - python=3.14
+  - spirv-tools
+  - dotnet-runtime>=10,<11
+  - fonttools   # dm/tools/make_ext_font.py: the button-icon font the APK build puts in the app (android/app/build.gradle nxExtFont)
+  - pip
+  - pip:
+      - capstone>=5,<6
+      - lz4
+      - zbic==1.0.1.post1
