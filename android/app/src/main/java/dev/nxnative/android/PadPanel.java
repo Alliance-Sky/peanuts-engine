@@ -122,7 +122,7 @@ final class PadPanel {
 
     // PEANUTS(upstream-candidate) begin: a dialog over the game takes the game's A and B, not Android's (TextInput)
     /** What a key is to the game's A and B, as {@link #confirmBack} found them: 1 for the confirm key, -1 for the back key, 0 for any other */
-    static int role(int[] cb, int keyCode) { return keyCode == cb[0] ? 1 : keyCode == cb[1] ? -1 : 0; }
+    static int role(int[] cb, int keyCode) { if (cb == null || cb.length < 2) return 0; return keyCode == cb[0] ? 1 : keyCode == cb[1] ? -1 : 0; }
 
     /** Whether the game's A confirms a dialog: not while the focus is on one of the dialog's own buttons, where A presses that button, as Android does */
     static boolean aConfirms(Object focused, Object... buttons) {

@@ -137,7 +137,8 @@ final class TextInput {
         // would have accepted an empty name. The press that opened the box is not seen by it, so its release does nothing
         PadPanel.Release okUp = new PadPanel.Release(), backUp = new PadPanel.Release();
         d.setOnKeyListener((di, k, e) -> {
-            int role = PadPanel.role(null, k);   // this controller's own A and B (its map from the Controllers page over the game's; a keyboard the game's)
+            int[] cb = PadPanel.confirmBack(Prefs.padMap(a, a.game().titleId), 0);
+            int role = PadPanel.role(cb, k);   // this controller's own A and B (its map from the Controllers page over the game's; a keyboard the game's)
             // a BUTTON_B with no role (a custom mapping) is kept too: unhandled, Android's key map turns it into Back and cancels the box
             if (role == 0) return k == KeyEvent.KEYCODE_BUTTON_B;
             boolean onButton = role > 0 && !PadPanel.aConfirms(d.getCurrentFocus(), d.getButton(AlertDialog.BUTTON_POSITIVE), d.getButton(AlertDialog.BUTTON_NEGATIVE));

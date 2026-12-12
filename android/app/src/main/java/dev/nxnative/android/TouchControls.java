@@ -921,7 +921,7 @@ final class TouchControls extends View {
         else if (k == T_RESET) {
             if (!(getContext() instanceof Activity)) return;
             if (gameKey == null)
-                new android.app.AlertDialog.Builder(getContext()).setTitle("Reset layout?").setPositiveButton("Reset", (dd, ww) -> reset()).setNegativeButton("Cancel", null).show();
+                new android.app.AlertDialog.Builder(getContext()).setTitle("Reset layout?").setPositiveButton("Reset", (dd, ww) -> resetLayout()).setNegativeButton("Cancel", null).show();
             else new android.app.AlertDialog.Builder(getContext()).setTitle("Reset the layout?")   // in a game: which layout
                     .setMessage("This game: this screen goes back to the layout for all games.\n\nAll games: the layout for all games goes back to the default on this screen, and the picture to its default place. Games with their own layout keep it.")
                     .setNeutralButton("This game", (d, b) -> resetGame())

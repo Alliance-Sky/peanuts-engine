@@ -79,19 +79,36 @@ public final class GameReturn {
         }
     }
 
-    /** The game's own record of its run (dev.peanuts.ctl.ExitRecord); empty when there is none */
+    /** Parse key=value lines from last-exit.txt; empty when absent. */
+    private static Map<String, String> parseExit(String text) {
+        Map<String, String> m = new java.util.LinkedHashMap<>();
+        if (text == null) return m;
+        for (String line : text.split("\n")) {
+            int eq = line.indexOf('=');
+            if (eq > 0) m.put(line.substring(0, eq).trim(), line.substring(eq + 1).trim());
+        }
+        return m;
+    }
+
+    /** The game's own record of its run; empty when there is none */
     private static Map<String, String> record(Context c) {
         File f = new File(c.getFilesDir(), "last-exit.txt");
-        try { return ExitRecord.parse(f.isFile() && f.length() < 4096 ? new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8) : null); }
-        catch (IOException e) { return ExitRecord.parse(null); }
+        try { return parseExit(f.isFile() && f.length() < 4096 ? new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8) : null); }
+        catch (IOException e) { return parseExit(null); }
     }
 
     /** The pid the run record gives for the remembered title; -1 when the record names another title, none, or no pid. No Android class: the JVM test drives it */
     public static int runningPid(Map<String, String> rec, String rememberedTitle) {
         String title = rec.get("title");
         if (rememberedTitle == null || title == null || !title.equalsIgnoreCase(rememberedTitle)) return -1;
-        int pid = ExitRecord.pid(rec);
-        return pid > 0 ? pid : -1;
+        String raw = rec.get("pid");
+        if (raw == null) return -1;
+        try {
+            int pid = Integer.parseInt(raw.trim());
+            return pid > 0 ? pid : -1;
+        } catch (NumberFormatException e) {
+            return -1;
+        }
     }
 
     /** A process of this app whose name ends with suffix runs (pid &gt; 0: with that pid). The control interface's status asks the same (dev.peanuts.ctl) */

@@ -85,48 +85,19 @@ final class CtrlScreen {
         UI.removeCallbacks(TICK);
         if (view.getParent() instanceof FrameLayout) ((FrameLayout) view.getParent()).removeView(view);
         view = null;
-        join = null;
         last = null;
     }
 
-    
     private static dev.peanuts.controllers.JoinState last;   // the state the window shows
-    private static boolean againShown;   // the window shows Switch to Docked already
 
     private static void show(GameActivity a) {
-        
-        FrameLayout root = a.rootView();
-        int at = root.indexOfChild(a.panelView());   // under the in-game panel, so Stop stays reachable
-        root.addView(join, at < 0 ? root.getChildCount() : at, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-        view = join;
-        againShown = false;
-        TICK.run();
-    }
-
-    /** Asked again right after two or more joined, in handheld mode (the host's flag): the game takes one player only there, as Mario Kart 8 Deluxe does while player 1 stays on the Handheld npad (GitHub issue #533).
-     *  Docked in one tap, for a game whose console mode the player may choose */
-    private static void again(GameActivity a, dev.peanuts.controllers.JoinState s) {
-        String id = a.game().titleId;
-        if (againShown || !s.again || ScreenMode.fixed(id) != null) return;
-        againShown = true;
-        Native.note("controller applet: asked again right after two or more players joined in handheld mode: the window offers Docked");
-        join.again(() -> {
-            ScreenMode.set(a, id, 0);
-            if (!Native.graphicsModeSet(-1, 1)) Native.note("Console mode: this host cannot change it while the game runs; it applies at the next start");
-            else Native.note("Console mode: Docked from the Players window");
-        });
+        // Standalone build uses direct controller input without the multi-player join overlay.
+        Native.ctrlButton(1);
     }
 
     private static final Runnable TICK = new Runnable() {
         @Override public void run() {
             if (view == null) return;
-            String raw = state();
-            dev.peanuts.controllers.JoinState s = dev.peanuts.controllers.JoinState.parse(raw);
-            if (s != null && false) {   // closed: the host's close follows
-                last = s;
-                join.update(s, raw, screen != null && screen.touchOffered());
-                if (screen != null) again(screen, s);
-            }
             UI.postDelayed(this, 100);
         }
     };

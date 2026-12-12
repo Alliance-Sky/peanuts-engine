@@ -45,6 +45,12 @@ public final class GameEnv {
 
     /** The app's own lines on this device (OwnEnv); present: only those whose file is there, as GameActivity.start sets them */
     public static List<String> own(Context c, boolean present) {
+        return OwnEnv.lines(
+                new File(c.getFilesDir(), "miis.db"),
+                new File(c.getFilesDir(), "user_images"),
+                PeanutsPrefs.fontsDir(c),
+                PeanutsPrefs.miiModelDir(c),
+                present);
     }
 
     /**

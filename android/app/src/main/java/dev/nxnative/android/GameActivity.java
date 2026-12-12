@@ -159,7 +159,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         pausedView.setBackgroundColor(0x99000000);
         pausedView.setVisibility(View.GONE);
         pausedView.setOnClickListener(v -> unpause());
-        root.addView(pausedView, root.indexOfChild(handle), new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        root.addView(pausedView, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         panelHint(root);
         dev.peanuts.build.ShaderCapture.cover(this, root);   // PEANUTS: internal shader preparation stays behind a progress screen
         root.setOnApplyWindowInsetsListener((v, in) -> { insetOverlay(in); return in; });   // again whenever the insets change (a turn, a fold)
@@ -531,7 +531,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     // that cannot be made stops no start: a toast says so, and the next start tries again
     private void beforeNewBuild(File save, File game, String id, String saveId, File packDir) throws IOException {
         if (testSave != null || "recovering".equals(saveHow)) return;
-        return;   // games with code mods only (owner 2026-11-26)
+        if (true) return;   // games with code mods only (owner 2026-11-26)
         File shared = Prefs.backupsDir(game, saveId), appRoot = AppStorage.root(this);
         File backups = SaveZip.export(shared, appRoot, android.os.Environment.isExternalStorageManager() && SaveZip.writable(shared)) ? SaveZip.appBackups(appRoot, saveId) : shared;
         String start = BuildConfig.VERSION_NAME + " " + BuildConfig.NX_COMMIT + "\t" + packDir.getAbsolutePath() + "\t" + save.getAbsolutePath();
@@ -1286,7 +1286,6 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
      * The game itself is left as it is: onStop has suspended it
      */
     @Override protected void onDestroy() {
-        peanutsCtl = null;
         runningDisplayMode.clear(this);   // PEANUTS: release this game window's display request
         rotationWatch.pause();   // PEANUTS: #811 (onPause did it already; a destroy without one keeps no listener)
         TextInput.gone(this);
@@ -1666,7 +1665,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         h.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.END | Gravity.CENTER_VERTICAL);
         lp.rightMargin = Math.round(28 * dp);
-        root.addView(h, root.indexOfChild(panel), lp);
+        root.addView(h, lp);
         h.postDelayed(() -> h.animate().alpha(0).setDuration(600).withEndAction(() -> root.removeView(h)).start(), 8000);
     }
 
@@ -1940,7 +1939,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     // For CtrlScreen: the view tree it goes into (under the in-game panel); whether the on-screen controls may take player 1 (they are not Off, and the device has
     // no controls of its own, as a phone); the on-screen controls kept shown beside controllers while they are player 1
     FrameLayout rootView() { return rootView; }
-    View panelView() { return panel; }
+    View panelView() { return null; }
     boolean touchOffered() {
         if (TouchControls.mode(this, titleId()) == TouchControls.MODE_OFF || !controls.available()) return false;   // the game's own Show when it has one
         for (PadOrder.Pad p : gamepads()) if (PadOrder.own(p)) return false;
