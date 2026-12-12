@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.util.Log;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -12,6 +13,7 @@ import android.widget.Toast;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
 
@@ -25,8 +27,9 @@ import dev.peanuts.build.ImporterPort;
  * Minimal Barebones Engine Shell.
  *
  * Fork this Activity (or replace it with your own UI) while keeping the underlying
- * Switch 1 runtime (GameActivity, Native, Vulkan replay) and in-app Android build
- * pipeline (BuildPipeline / BuildService / Importer) intact.
+ * Switch 1 runtime (GameActivity, Native, Vulkan replay), in-app Android build
+ * pipeline (BuildPipeline / BuildService / Importer), and ADB troubleshooting
+ * hooks (handleAdbIntent / AdbControl / nxrun / SelftestActivity) intact.
  */
 public class MainActivity extends Activity {
     private static final int REQ_KEYS = 101;
@@ -100,12 +103,77 @@ public class MainActivity extends Activity {
 
         setContentView(scroll);
         refresh();
+        handleAdbIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleAdbIntent(intent);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         refresh();
+    }
+
+    /**
+     * Headless ADB troubleshooting & automation hook (gated by AdbControl / Prefs.adbControl).
+     * Supports android/tools/nxrun and direct am start commands:
+     *   --ez selftest true                  Launch Vulkan SelftestActivity
+     *   --es gpu_driver_zip <zip>           Install a custom GPU driver zip
+     *   --es gpu_driver <name|system>       Select a GPU driver
+     *   --es game <folder|.nup>             Register game (auto-finds pack or uses --es pack)
+     *   --es pack <pack folder>             Override pack folder for --es game
+     *   --es save <save folder>             Override save folder for --es game
+     *   --ez run true                       Immediately launch --es game into GameActivity
+     */
+    private void handleAdbIntent(Intent raw) {
+        Intent i = gated(raw);
+        if (i == null) return;
+        if (Prefs.adbControl(this) && i.getBooleanExtra("selftest", false)) {
+            startActivity(new Intent(this, SelftestActivity.class));
+            return;
+        }
+        GpuDriver.fromIntent(this, i);
+        String gamePath = i.getStringExtra("game");
+        if (gamePath == null || gamePath.isEmpty()) return;
+        File dir = new File(gamePath);
+        String id;
+        try {
+            id = Pack.playableIdOf(dir);
+        } catch (IOException e) {
+            statusView.setText("ADB launch error: " + e.getMessage());
+            Log.e("nxnative", "handleAdbIntent: " + e.getMessage());
+            return;
+        }
+        String p = i.getStringExtra("pack");
+        File pack = p != null ? new File(p) : Folders.packFor(this, dir, id);
+        if (pack == null) {
+            String msg = "No pack found for " + id + " next to " + gamePath;
+            statusView.setText(msg);
+            Log.e("nxnative", "handleAdbIntent: " + msg);
+            return;
+        }
+        Profile prof = Profile.of(id);
+        String name = prof != null && prof.name != null && !prof.name.isEmpty() ? prof.name : id;
+        Game g = Game.put(this, new Game(id, name, dir.getPath(), pack.getPath()));
+        String save = i.getStringExtra("save");
+        if (save != null && !save.isEmpty()) Prefs.folder(this, "save_" + id, new File(save).getPath());
+        refresh();
+        if (i.getBooleanExtra("run", false)) launchGame(g);
+    }
+
+    private Intent gated(Intent i) {
+        if (i == null || Prefs.adbControl(this)) return i;
+        List<String> asked = AdbControl.asked(i::hasExtra);
+        if (asked.isEmpty()) return i;
+        Log.w("nxnative", "launcher intent with " + asked + " ignored: ADB control is off");
+        Intent out = new Intent(i);
+        for (String k : asked) out.removeExtra(k);
+        return out;
     }
 
     private void pickFile(int req) {
