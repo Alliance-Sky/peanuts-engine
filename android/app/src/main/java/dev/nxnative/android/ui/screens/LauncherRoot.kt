@@ -68,6 +68,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -132,6 +135,36 @@ fun LauncherRoot(
     val state by viewModel.uiState.collectAsState()
     val activity = LocalContext.current as Activity
     val posture = rememberAdaptivePostureState(activity)
+
+    val canNavigateBack = when {
+        state.destination == LauncherDestination.SETTINGS -> true
+        state.destination == LauncherDestination.SETUP &&
+            state.forceSetupScreen &&
+            state.isReadyToPlay &&
+            !state.buildProgress.isBuilding &&
+            !state.buildProgress.isPaused -> true
+        else -> false
+    }
+
+    val navEventState = rememberNavigationEventState(currentInfo = NavigationEventInfo.None)
+    NavigationBackHandler(
+        state = navEventState,
+        isBackEnabled = canNavigateBack,
+        onBackCompleted = {
+            when {
+                state.destination == LauncherDestination.SETTINGS -> {
+                    if (state.isReadyToPlay) {
+                        viewModel.returnToReadyScreen()
+                    } else {
+                        viewModel.selectDestination(LauncherDestination.SETUP)
+                    }
+                }
+                state.forceSetupScreen && state.isReadyToPlay -> {
+                    viewModel.selectDestination(LauncherDestination.SETTINGS)
+                }
+            }
+        },
+    )
 
     CompositionLocalProvider(LocalUiConfig provides state.config) {
         PeanutsTheme(config = state.config) {
@@ -208,6 +241,13 @@ private fun SingleGameFlowWorkspace(
                 containerColor = tokens.colors.canvas,
                 titleContentColor = tokens.colors.textPrimary,
             ),
+            navigationIcon = {
+                if (stage == SingleGameStage.SETUP && state.forceSetupScreen && state.isReadyToPlay) {
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to Settings")
+                    }
+                }
+            },
             title = {
                 Column {
                     Text(
