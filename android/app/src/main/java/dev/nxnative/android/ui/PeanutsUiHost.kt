@@ -81,6 +81,39 @@ class PeanutsUiHandle internal constructor(
         events.tryEmit(HostUiEvent.DlcFolder(path, label, count))
     }
 
+    fun setGameFolder(
+        path: String,
+        label: String,
+        isNupOrDump: Boolean,
+        includesSupportedUpdate: Boolean,
+    ) = setGameFolderSelected(path, label, isNupOrDump, includesSupportedUpdate)
+
+    fun setUpdateFolder(path: String, label: String) =
+        setUpdateFolderSelected(path, label)
+
+    fun setDlcFolder(path: String, label: String, count: Int) =
+        setDlcFolderSelected(path, label, count)
+
+    fun setBuildProgress(
+        isBuilding: Boolean,
+        indeterminate: Boolean,
+        percent: Int,
+        statusText: String,
+        isError: Boolean,
+    ) {
+        setBuildProgress(
+            isBuilding = isBuilding,
+            isPaused = false,
+            indeterminate = indeterminate,
+            percent = percent,
+            activeStep = 0,
+            activeStepPercent = -1,
+            etaText = "",
+            statusText = statusText,
+            isError = isError,
+        )
+    }
+
     fun setBuildProgress(
         isBuilding: Boolean,
         isPaused: Boolean,

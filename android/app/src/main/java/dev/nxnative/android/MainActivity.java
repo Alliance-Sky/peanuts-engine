@@ -253,7 +253,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
     public void onStopBuild() {
         int id = activeBuildId;
         if (id != 0) {
-            BuildPipeline.cancel(this, id);
+            BuildPipeline.cancel(this);
         } else {
             BuildPipeline.cancelAll(this);
         }
