@@ -472,31 +472,6 @@ private fun SingleGameSetupStage(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            if (setup.isVerifying) {
-                Surface(
-                    shape = MaterialTheme.shapes.medium,
-                    color = tokens.colors.surfaceElevated,
-                    border = BorderStroke(1.dp, tokens.colors.borderSubtle),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        CircularProgressIndicator(
-                            color = tokens.colors.accent,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            text = setup.verifyingLabel.ifBlank { "Verifying selection..." },
-                            style = tokens.telemetrySmallStyle,
-                            color = tokens.colors.textPrimary,
-                        )
-                    }
-                }
-            }
 
             SetupItemRow(
                 icon = Icons.Filled.Security,
@@ -686,7 +661,7 @@ private fun SingleGameSetupStage(
                         modifier = Modifier.size(18.dp),
                     )
                     Spacer(Modifier.width(10.dp))
-                    Text("Verifying...", fontWeight = FontWeight.SemiBold)
+                    Text(setup.verifyingLabel.ifBlank { "Verifying..." }, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 } else {
                     Icon(Icons.Filled.Build, contentDescription = null)
                     Spacer(Modifier.width(10.dp))

@@ -528,8 +528,8 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
 
                 runOnUiThread(() -> {
                     if (uiHandle != null) {
-                        uiHandle.setBuildProgress(true, true, 0,
-                                "Extracting firmware shared fonts (" + zipCheck.count + " NCAs)...", false);
+                        uiHandle.setVerifying(true,
+                                "Extracting firmware shared fonts (" + zipCheck.count + " NCAs)...");
                     }
                 });
 
@@ -548,7 +548,8 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                 runOnUiThread(() -> {
                     if (uiHandle != null) {
                         uiHandle.setRowError("firmware", "");
-                        uiHandle.setBuildProgress(false, false, 100, "Switch firmware verified and installed.", false);
+                        uiHandle.setVerifying(false, "");
+                        uiHandle.setBuildProgress(false, false, 0, "Switch firmware verified and installed.", false);
                         uiHandle.requestRefresh();
                     }
                 });
