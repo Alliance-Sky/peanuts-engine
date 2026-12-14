@@ -38,6 +38,7 @@ import dev.nxnative.android.ui.screens.LauncherActions;
 import dev.peanuts.GameReturn;
 import dev.peanuts.PeanutsPrefs;
 import dev.peanuts.Screens;
+import dev.peanuts.build.BuildHistory;
 import dev.peanuts.build.BuildListener;
 import dev.peanuts.build.BuildPipeline;
 import dev.peanuts.build.BuildRequest;
@@ -56,6 +57,12 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
     private PeanutsUiHandle uiHandle;
 
     private volatile boolean building = false;
+    private volatile int activeBuildId = 0;
+    private volatile int lastPercent = 0;
+    private volatile int lastStep = 0;
+    private volatile int lastStepPercent = -1;
+    private volatile String lastEtaText = "";
+    private volatile BuildRequest lastBuildRequest = null;
     private volatile File selectedGameFolder;
     private volatile File selectedBaseInput;
     private volatile String selectedBaseTitleId = "";
@@ -200,6 +207,61 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
     @Override
     public void onSetupAndBuild() {
         startSetupAndBuild();
+    }
+
+    @Override
+    public void onPauseBuild() {
+        BuildPipeline.pause(this);
+        if (uiHandle != null) {
+            uiHandle.setBuildProgress(
+                    true,
+                    true,
+                    false,
+                    lastPercent,
+                    lastStep,
+                    lastStepPercent,
+                    "Paused",
+                    "Build paused",
+                    false
+            );
+        }
+    }
+
+    @Override
+    public void onResumeBuild() {
+        BuildPipeline.release(this);
+        if (BuildPipeline.running() == 0 && lastBuildRequest != null) {
+            startBuildRequest(lastBuildRequest);
+            return;
+        }
+        if (uiHandle != null) {
+            uiHandle.setBuildProgress(
+                    true,
+                    false,
+                    false,
+                    lastPercent,
+                    lastStep,
+                    lastStepPercent,
+                    lastEtaText,
+                    "Resuming build...",
+                    false
+            );
+        }
+    }
+
+    @Override
+    public void onStopBuild() {
+        int id = activeBuildId;
+        if (id != 0) {
+            BuildPipeline.cancel(this, id);
+        } else {
+            BuildPipeline.cancelAll(this);
+        }
+        building = false;
+        activeBuildId = 0;
+        if (uiHandle != null) {
+            uiHandle.setBuildProgress(false, false, false, 0, 0, -1, "", "Build stopped.", true);
+        }
     }
 
     @Override
@@ -530,7 +592,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
         }
 
         building = true;
-        if (uiHandle != null) uiHandle.setBuildProgress(true, true, 0, "Re-verifying selected files...", false);
+        if (uiHandle != null) uiHandle.setVerifying(true, "Re-verifying selected files...");
 
         final File updateFolder = selectedUpdateFolder;
         final File dlcFolder = selectedDlcFolder;
@@ -619,43 +681,17 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                 final String labelName = gameName;
                 runOnUiThread(() -> {
                     if (uiHandle != null) {
-                        uiHandle.setBuildProgress(true, false, 0, "Building " + labelName + "...", false);
+                        lastPercent = 0; lastStep = 0; lastStepPercent = 0; lastEtaText = "Calculating time...";
+                    uiHandle.setBuildProgress(true, false, false, 0, 0, 0, lastEtaText, "Building " + labelName + "...", false);
                     }
-                    BuildPipeline.start(this, req, new BuildListener() {
-                        @Override
-                        public void progress(String step, int percent, String detail) {
-                            runOnUiThread(() -> {
-                                String msg = percent + "% — " + step
-                                        + (detail != null && !detail.isEmpty() ? " (" + detail + ")" : "");
-                                if (uiHandle != null) {
-                                    uiHandle.setBuildProgress(true, false, percent, msg, false);
-                                }
-                            });
-                        }
-
-                        @Override
-                        public void done(boolean ok, String message, String code) {
-                            runOnUiThread(() -> {
-                                building = false;
-                                if (uiHandle != null) {
-                                    uiHandle.setBuildProgress(
-                                            false,
-                                            false,
-                                            ok ? 100 : 0,
-                                            ok ? "Build complete. Ready to play." : "Build failed: " + message,
-                                            !ok
-                                    );
-                                    uiHandle.requestRefresh();
-                                }
-                            });
-                        }
-                    });
+                    lastBuildRequest = req;
+                    startBuildRequest(req);
                 });
             } catch (Exception e) {
                 building = false;
                 runOnUiThread(() -> {
                     if (uiHandle != null) {
-                        uiHandle.setBuildProgress(false, false, 0, "Setup error: " + e.getMessage(), true);
+                        uiHandle.setBuildProgress(false, false, false, 0, 0, -1, "", "Setup error: " + e.getMessage(), true);
                     }
                 });
             }
@@ -881,4 +917,84 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
         for (String k : asked) out.removeExtra(k);
         return out;
     }
+
+    private static int resolveActiveBuildStep(String step, String detail) {
+        if ("import".equals(step)) return 0;
+        if ("companion".equals(step) || "done".equals(step)) return 4;
+        int stage = BuildPipeline.stage();
+        if (stage == BuildHistory.IMPORT) return 0;
+        if (stage == BuildHistory.CODE) return 1;
+        if (stage == BuildHistory.FIND) return 2;
+        if (stage == BuildHistory.SHADERS) return 3;
+        if (stage == BuildHistory.FINISH || stage == BuildHistory.COMPANION) return 4;
+        if (detail != null) {
+            String d = detail.toLowerCase();
+            if (d.contains("finish")) return 4;
+            if (d.contains("making shader")) return 3;
+            if (d.contains("finding") || d.contains("shader")) return 2;
+            if (d.contains("convert")) return 1;
+        }
+        return 0;
+    }
+
+    private static String formatEtaText(long leftMs) {
+        if (leftMs <= 0) return "Calculating time...";
+        if (leftMs < 60_000L) {
+            long sec = Math.max(1L, (leftMs + 500L) / 1000L);
+            return "About " + sec + (sec == 1L ? " second left" : " seconds left");
+        }
+        if (leftMs < 110_000L) {
+            return "About 1 minute left";
+        }
+        long min = Math.max(2L, Math.round(leftMs / 60_000.0));
+        return "About " + min + " minutes left";
+    }
+
+    private void startBuildRequest(BuildRequest req) {
+        activeBuildId = BuildPipeline.start(this, req, new BuildListener() {
+            @Override
+            public void progress(String step, int percent, String detail) {
+                int activeStep = resolveActiveBuildStep(step, detail);
+                double frac = BuildPipeline.stageFraction();
+                int stepPct = frac >= 0
+                        ? Math.max(0, Math.min(99, (int) Math.round(frac * 100.0)))
+                        : ("import".equals(step) ? Math.max(0, Math.min(99, percent)) : -1);
+                String eta = formatEtaText(BuildPipeline.leftMs());
+                runOnUiThread(() -> {
+                    lastPercent = percent;
+                    lastStep = activeStep;
+                    lastStepPercent = stepPct;
+                    lastEtaText = eta;
+                    String msg = percent + "% — " + step
+                            + (detail != null && !detail.isEmpty() ? " (" + detail + ")" : "");
+                    if (uiHandle != null) {
+                        uiHandle.setBuildProgress(true, false, false, percent, activeStep, stepPct, eta, msg, false);
+                    }
+                });
+            }
+
+            @Override
+            public void done(boolean ok, String message, String code) {
+                runOnUiThread(() -> {
+                    building = false;
+                    activeBuildId = 0;
+                    if (uiHandle != null) {
+                        uiHandle.setBuildProgress(
+                                false,
+                                false,
+                                false,
+                                ok ? 100 : 0,
+                                ok ? 4 : lastStep,
+                                ok ? 100 : -1,
+                                "",
+                                ok ? "Build complete. Ready to play." : (message != null && !message.isEmpty() ? message : "Build stopped."),
+                                !ok
+                        );
+                        uiHandle.requestRefresh();
+                    }
+                });
+            }
+        });
+    }
+
 }

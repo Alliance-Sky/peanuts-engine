@@ -1,6 +1,7 @@
 package dev.nxnative.android
 
 import android.content.Context
+import dev.peanuts.PeanutsPrefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -18,6 +19,7 @@ data class GameEntry(
     val packDir: String,
     val lastUsedMs: Long,
     val status: GameReadinessStatus,
+    val iconPath: String = "",
 )
 
 data class DriverEntry(
@@ -102,6 +104,7 @@ object EngineBridge {
                 !packExists -> GameReadinessStatus.NEEDS_PACK
                 else -> GameReadinessStatus.READY
             }
+            val iconFile = File(PeanutsPrefs.iconsDir(appCtx), "${g.titleId}.png")
             GameEntry(
                 titleId = g.titleId,
                 name = g.name,
@@ -109,6 +112,7 @@ object EngineBridge {
                 packDir = g.packDir,
                 lastUsedMs = g.used,
                 status = status,
+                iconPath = if (iconFile.isFile) iconFile.absolutePath else "",
             )
         }
     }

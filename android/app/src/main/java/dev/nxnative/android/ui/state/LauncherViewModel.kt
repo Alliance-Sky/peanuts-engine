@@ -30,28 +30,35 @@ enum class LauncherDestination {
 data class SetupSelections(
     val hasAllFilesAccess: Boolean = false,
     val hasProdKeys: Boolean = false,
+    val prodKeysLabel: String = "",
     val hasFirmware: Boolean = false,
-    val isVerifying: Boolean = false,
-    val keysError: String = "",
-    val firmwareError: String = "",
+    val firmwareLabel: String = "",
     val gameFolderPath: String = "",
-    val gameFolderSummary: String = "",
+    val gameFolderLabel: String = "",
     val gameIsNupOrDump: Boolean = false,
     val gameIncludesSupportedUpdate: Boolean = false,
-    val gameError: String = "",
     val updateFolderPath: String = "",
-    val updateFolderSummary: String = "",
-    val updateError: String = "",
+    val updateFolderLabel: String = "",
     val dlcFolderPath: String = "",
-    val dlcFolderSummary: String = "",
+    val dlcFolderLabel: String = "",
     val dlcCount: Int = 0,
+    val isVerifying: Boolean = false,
+    val verifyingLabel: String = "",
+    val keysError: String = "",
+    val firmwareError: String = "",
+    val gameError: String = "",
+    val updateError: String = "",
     val dlcError: String = "",
 )
 
 data class BuildProgressState(
     val isBuilding: Boolean = false,
+    val isPaused: Boolean = false,
     val indeterminate: Boolean = false,
     val percent: Int = 0,
+    val activeStep: Int = 0,
+    val activeStepPercent: Int = -1,
+    val etaText: String = "",
     val statusText: String = "",
     val isError: Boolean = false,
 )
@@ -61,6 +68,7 @@ data class LauncherUiState(
     val config: UiConfig = UiConfig(),
     val activeProfile: ActiveProfileInfo? = null,
     val destination: LauncherDestination = LauncherDestination.SETUP,
+    val forceSetupScreen: Boolean = false,
     val setup: SetupSelections = SetupSelections(),
     val buildProgress: BuildProgressState = BuildProgressState(),
     val installedGame: GameEntry? = null,
@@ -76,7 +84,7 @@ data class LauncherUiState(
 
     val canStartBuild: Boolean
         get() {
-            if (buildProgress.isBuilding || setup.isVerifying) return false
+            if (buildProgress.isBuilding || buildProgress.isPaused || setup.isVerifying) return false
             if (!setup.hasAllFilesAccess) return false
             if (setup.gameFolderPath.isBlank() || setup.gameError.isNotBlank()) return false
             if (!setup.gameIsNupOrDump && !setup.hasProdKeys) return false
@@ -111,142 +119,206 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 val fwOk = PeanutsPrefs.hasFonts(ctx)
                 keysOk to fwOk
             }
-            val targetTid = cfg.targetTitleId.ifBlank { profile?.titleId.orEmpty() }
-            val activeGame = if (targetTid.isNotBlank()) {
-                games.firstOrNull { it.titleId.equals(targetTid, ignoreCase = true) }
-                    ?: games.firstOrNull()
+
+            val targetGame = if (cfg.targetTitleId.isNotBlank()) {
+                games.firstOrNull { it.titleId.equals(cfg.targetTitleId, ignoreCase = true) }
             } else {
                 games.firstOrNull()
             }
 
-            _uiState.update { cur ->
-                cur.copy(
+            _uiState.update { prev ->
+                prev.copy(
                     isLoading = false,
                     config = cfg,
                     activeProfile = profile,
-                    installedGame = activeGame,
+                    installedGame = targetGame,
                     settings = settings,
-                    setup = cur.setup.copy(
+                    setup = prev.setup.copy(
                         hasAllFilesAccess = hasAccess,
                         hasProdKeys = hasKeys,
+                        prodKeysLabel = if (hasKeys) "Verified prod.keys" else prev.setup.prodKeysLabel,
                         hasFirmware = hasFw,
+                        firmwareLabel = if (hasFw) "Verified Switch firmware fonts" else prev.setup.firmwareLabel,
                     ),
                 )
             }
         }
     }
 
-    fun navigate(destination: LauncherDestination) {
-        _uiState.update { it.copy(destination = destination) }
+    fun selectDestination(dest: LauncherDestination) {
+        _uiState.update { it.copy(destination = dest) }
     }
 
-    fun setVerifying(verifying: Boolean, message: String) {
-        _uiState.update { cur ->
-            cur.copy(
-                setup = cur.setup.copy(isVerifying = verifying),
-                buildProgress = if (verifying) {
-                    BuildProgressState(
-                        isBuilding = false,
-                        indeterminate = true,
-                        percent = 0,
-                        statusText = message,
-                        isError = false,
-                    )
-                } else {
-                    cur.buildProgress
-                },
+    fun openSetupFromSettings() {
+        _uiState.update {
+            it.copy(
+                destination = LauncherDestination.SETUP,
+                forceSetupScreen = true,
+            )
+        }
+    }
+
+    fun returnToReadyScreen() {
+        _uiState.update {
+            it.copy(
+                destination = LauncherDestination.SETUP,
+                forceSetupScreen = false,
+            )
+        }
+    }
+
+    fun setVerifying(verifying: Boolean, label: String = "") {
+        _uiState.update { state ->
+            state.copy(
+                setup = state.setup.copy(
+                    isVerifying = verifying,
+                    verifyingLabel = label,
+                ),
             )
         }
     }
 
     fun setRowError(row: String, error: String) {
-        _uiState.update { cur ->
-            val s = when (row) {
-                "keys" -> cur.setup.copy(keysError = error, isVerifying = false)
-                "firmware" -> cur.setup.copy(firmwareError = error, isVerifying = false)
-                "game" -> cur.setup.copy(
-                    gameFolderPath = "",
-                    gameFolderSummary = "",
-                    gameIsNupOrDump = false,
-                    gameIncludesSupportedUpdate = false,
-                    gameError = error,
-                    isVerifying = false,
-                )
-                "update" -> cur.setup.copy(
-                    updateFolderPath = "",
-                    updateFolderSummary = "",
-                    updateError = error,
-                    isVerifying = false,
-                )
-                "dlc" -> cur.setup.copy(
-                    dlcFolderPath = "",
-                    dlcFolderSummary = "",
-                    dlcCount = 0,
-                    dlcError = error,
-                    isVerifying = false,
-                )
-                else -> cur.setup.copy(isVerifying = false)
+        _uiState.update { state ->
+            val s = state.setup
+            val updatedSetup = when (row) {
+                "keys" -> s.copy(isVerifying = false, verifyingLabel = "", keysError = error)
+                "firmware" -> s.copy(isVerifying = false, verifyingLabel = "", firmwareError = error)
+                "game" -> s.copy(isVerifying = false, verifyingLabel = "", gameError = error)
+                "update" -> s.copy(isVerifying = false, verifyingLabel = "", updateError = error)
+                "dlc" -> s.copy(isVerifying = false, verifyingLabel = "", dlcError = error)
+                else -> s.copy(isVerifying = false, verifyingLabel = "")
             }
-            cur.copy(setup = s)
+            state.copy(
+                setup = updatedSetup,
+                buildProgress = if (error.isNotBlank()) {
+                    state.buildProgress.copy(
+                        isBuilding = false,
+                        isPaused = false,
+                        statusText = error,
+                        isError = true,
+                    )
+                } else {
+                    state.buildProgress
+                },
+            )
         }
     }
 
-    fun updateGameFolder(path: String, summary: String, isNupOrDump: Boolean, includesUpdate: Boolean) {
-        _uiState.update {
-            it.copy(
-                setup = it.setup.copy(
+    fun setAllFilesAccessGranted(granted: Boolean) {
+        _uiState.update { state ->
+            state.copy(setup = state.setup.copy(hasAllFilesAccess = granted))
+        }
+    }
+
+    fun setProdKeysSelected(hasKeys: Boolean, label: String) {
+        _uiState.update { state ->
+            state.copy(
+                setup = state.setup.copy(
+                    isVerifying = false,
+                    verifyingLabel = "",
+                    hasProdKeys = hasKeys,
+                    prodKeysLabel = label,
+                    keysError = "",
+                ),
+                buildProgress = state.buildProgress.copy(isError = false, statusText = ""),
+            )
+        }
+    }
+
+    fun setFirmwareSelected(hasFirmware: Boolean, label: String) {
+        _uiState.update { state ->
+            state.copy(
+                setup = state.setup.copy(
+                    isVerifying = false,
+                    verifyingLabel = "",
+                    hasFirmware = hasFirmware,
+                    firmwareLabel = label,
+                    firmwareError = "",
+                ),
+                buildProgress = state.buildProgress.copy(isError = false, statusText = ""),
+            )
+        }
+    }
+
+    fun setGameFolderSelected(
+        path: String,
+        label: String,
+        isNupOrDump: Boolean,
+        includesSupportedUpdate: Boolean = false,
+    ) {
+        _uiState.update { state ->
+            state.copy(
+                setup = state.setup.copy(
+                    isVerifying = false,
+                    verifyingLabel = "",
                     gameFolderPath = path,
-                    gameFolderSummary = summary,
+                    gameFolderLabel = label,
                     gameIsNupOrDump = isNupOrDump,
-                    gameIncludesSupportedUpdate = includesUpdate,
+                    gameIncludesSupportedUpdate = includesSupportedUpdate,
                     gameError = "",
-                    isVerifying = false,
+                    updateError = if (isNupOrDump || includesSupportedUpdate) "" else state.setup.updateError,
+                    dlcError = if (isNupOrDump) "" else state.setup.dlcError,
                 ),
+                buildProgress = state.buildProgress.copy(isError = false, statusText = ""),
             )
         }
     }
 
-    fun updateUpdateFolder(path: String, summary: String) {
-        _uiState.update {
-            it.copy(
-                setup = it.setup.copy(
+    fun setUpdateFolderSelected(path: String, label: String) {
+        _uiState.update { state ->
+            state.copy(
+                setup = state.setup.copy(
+                    isVerifying = false,
+                    verifyingLabel = "",
                     updateFolderPath = path,
-                    updateFolderSummary = summary,
+                    updateFolderLabel = label,
                     updateError = "",
-                    isVerifying = false,
                 ),
+                buildProgress = state.buildProgress.copy(isError = false, statusText = ""),
             )
         }
     }
 
-    fun updateDlcFolder(path: String, summary: String, count: Int) {
-        _uiState.update {
-            it.copy(
-                setup = it.setup.copy(
+    fun setDlcFolderSelected(path: String, label: String, count: Int = 0) {
+        _uiState.update { state ->
+            state.copy(
+                setup = state.setup.copy(
+                    isVerifying = false,
+                    verifyingLabel = "",
                     dlcFolderPath = path,
-                    dlcFolderSummary = summary,
+                    dlcFolderLabel = label,
                     dlcCount = count,
                     dlcError = "",
-                    isVerifying = false,
                 ),
+                buildProgress = state.buildProgress.copy(isError = false, statusText = ""),
             )
         }
     }
 
-    fun updateBuildProgress(
+    fun setBuildProgress(
         isBuilding: Boolean,
+        isPaused: Boolean,
         indeterminate: Boolean,
         percent: Int,
+        activeStep: Int,
+        activeStepPercent: Int,
+        etaText: String,
         statusText: String,
         isError: Boolean = false,
     ) {
-        _uiState.update {
-            it.copy(
-                setup = it.setup.copy(isVerifying = false),
+        _uiState.update { state ->
+            val clearForceSetup = !isBuilding && !isPaused && !isError && percent >= 100
+            state.copy(
+                forceSetupScreen = if (clearForceSetup) false else state.forceSetupScreen,
                 buildProgress = BuildProgressState(
                     isBuilding = isBuilding,
+                    isPaused = isPaused,
                     indeterminate = indeterminate,
                     percent = percent.coerceIn(0, 100),
+                    activeStep = activeStep.coerceIn(0, 4),
+                    activeStepPercent = activeStepPercent,
+                    etaText = etaText,
                     statusText = statusText,
                     isError = isError,
                 ),
