@@ -76,9 +76,8 @@ public final class GameActivity extends androidx.activity.ComponentActivity impl
     // The in-game panel with a controller (PadPanel): the open / close combination; the pad keys the host holds down (released when the panel opens: releaseGameInput),
     // and the keys the panel took a press of (their release is the panel's too, also after it closed)
     private PadPanel.Combo combo = new PadPanel.Combo(PadPanel.OPEN_BOTH);
-    private InGameSidePanel sidePanel;
     private final Runnable comboTick = () -> {
-        if (sidePanel != null && combo.fire(android.os.SystemClock.uptimeMillis())) sidePanel.toggle(true);
+        if (inGameDrawer != null && combo.fire(android.os.SystemClock.uptimeMillis())) inGameDrawer.toggle();
     };
     private final HashMap<Integer, HashSet<Integer>> gameKeys = new HashMap<>();
     private final HashSet<Integer> panelKeys = new HashSet<>();
@@ -168,10 +167,6 @@ public final class GameActivity extends androidx.activity.ComponentActivity impl
         pausedView.setVisibility(View.GONE);
         pausedView.setOnClickListener(v -> unpause());
         root.addView(pausedView, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-        if (!dev.peanuts.build.ShaderCapture.active(this)) {
-            sidePanel = new InGameSidePanel(this);
-            sidePanel.attach(root);
-        }
         inGameDrawer = dev.nxnative.android.ui.ingame.InGameDrawerHost.attach(
                 this, root, this, () -> {
                     if (inGameDrawer != null && inGameDrawer.isOpen()) releaseGameInput();
@@ -1920,15 +1915,6 @@ public final class GameActivity extends androidx.activity.ComponentActivity impl
                 return super.dispatchKeyEvent(e);
             }
         }
-        if (sidePanel != null && gamepad(e.getSource()) && (down || up)) {
-            int cr = combo.key(k, down, e.getRepeatCount(), e.getEventTime());
-            ui.removeCallbacks(comboTick);
-            long due = combo.due();
-            if (due >= 0) ui.postDelayed(comboTick, Math.max(0L, due - e.getEventTime()));
-            if (cr == PadPanel.TOGGLE) { sidePanel.toggle(true); return true; }
-            if (cr == PadPanel.EAT) return true;
-            if (sidePanel.isOpen()) return sidePanel.onGamepadKey(e);
-        }
                 if (paused && gamepad(e.getSource())) {   // paused: A or Start continues; no pad key reaches the game
             if (e.getAction() == KeyEvent.ACTION_UP && (e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_A || e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_START)) unpause();
             return true;
@@ -1982,12 +1968,12 @@ public final class GameActivity extends androidx.activity.ComponentActivity impl
 
     /** Back (the phone's button or its edge swipe) opens and closes the in-game panel, which has Stop; while the controller applet's join screen shows, it cancels that */
     @SuppressWarnings("deprecation")
-    @Override public void onBackPressed() { if (prewarming) return; if (dev.peanuts.build.ShaderCapture.active(this)) { dev.peanuts.build.ShaderCapture.cancel(this); return; } if (CtrlScreen.back()) return; if (sidePanel != null) { sidePanel.toggle(false); return; } end(); }
+    @Override public void onBackPressed() { if (prewarming) return; if (dev.peanuts.build.ShaderCapture.active(this)) { dev.peanuts.build.ShaderCapture.cancel(this); return; } if (CtrlScreen.back()) return; if (inGameDrawer != null) { inGameDrawer.toggle(); return; } end(); }
 
     // For CtrlScreen: the view tree it goes into (under the in-game panel); whether the on-screen controls may take player 1 (they are not Off, and the device has
     // no controls of its own, as a phone); the on-screen controls kept shown beside controllers while they are player 1
     FrameLayout rootView() { return rootView; }
-    View panelView() { return sidePanel; }
+    View panelView() { return inGameDrawer != null ? inGameDrawer.view() : null; }
     boolean isPaused() { return paused; }
     void togglePause() { if (paused) unpause(); else pause(); }
     void exitGame() { end(); }
