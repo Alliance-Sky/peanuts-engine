@@ -121,6 +121,23 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
             }
     );
 
+    private volatile boolean packImporting = false;
+    private volatile File importedPackDir;
+
+    private final ActivityResultLauncher<String[]> pickPackZip = registerForActivityResult(
+            new ActivityResultContracts.OpenDocument(),
+            uri -> {
+                if (uri != null) importPackFromZipUriAsync(uri);
+            }
+    );
+
+    private final ActivityResultLauncher<Uri> pickPackFolder = registerForActivityResult(
+            new ActivityResultContracts.OpenDocumentTree(),
+            uri -> {
+                if (uri != null) importPackFromFolderUriAsync(uri);
+            }
+    );
+
     private final ActivityResultLauncher<String[]> pickDriverZip = registerForActivityResult(
             new ActivityResultContracts.OpenDocument(),
             uri -> {
@@ -287,6 +304,29 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
     @Override
     public void onPickLsfgDll() {
         pickLsfgDll.launch(new String[]{"*/*"});
+    }
+
+    @Override
+    public void onImportPackZip() {
+        if (building || packImporting) {
+            rejectRow("pack", "Wait for the current build or import to finish.");
+            return;
+        }
+        pickPackZip.launch(new String[]{
+                "application/zip",
+                "application/x-zip-compressed",
+                "application/octet-stream",
+                "*/*"
+        });
+    }
+
+    @Override
+    public void onImportPackFolder() {
+        if (building || packImporting) {
+            rejectRow("pack", "Wait for the current build or import to finish.");
+            return;
+        }
+        pickPackFolder.launch(null);
     }
 
     @Override

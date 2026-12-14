@@ -153,7 +153,7 @@ fun SettingsHubScreen(
         ) {
             Surface(
                 modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
-                shape = RoundedCornerShape(tokens.shapes.cardCornerDp.dp),
+                shape = RoundedCornerShape(14.dp),
                 color = tokens.colors.surface,
                 border = androidx.compose.foundation.BorderStroke(1.dp, tokens.colors.borderSubtle),
             ) {
@@ -256,7 +256,7 @@ fun SetupFilesShortcutScreen(
         ) {
             Surface(
                 modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
-                shape = RoundedCornerShape(tokens.shapes.cardCornerDp.dp),
+                shape = RoundedCornerShape(14.dp),
                 color = tokens.colors.surface,
                 border = androidx.compose.foundation.BorderStroke(1.dp, tokens.colors.borderSubtle),
             ) {

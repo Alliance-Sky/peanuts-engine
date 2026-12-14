@@ -67,6 +67,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.produceState
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
@@ -111,6 +116,8 @@ interface LauncherActions {
     fun onStopBuild()
     fun onPlayGame(titleId: String, name: String, gameDir: String, packDir: String)
     fun onInstallDriverZip()
+    fun onImportPackZip()
+    fun onImportPackFolder()
     fun onPickLsfgDll()
 }
 

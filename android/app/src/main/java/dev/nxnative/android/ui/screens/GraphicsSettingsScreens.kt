@@ -148,7 +148,7 @@ fun GraphicsSettingsScreen(
             ) {
                 // Top quick-access sub-pages: GPU Driver & Performance Overlay
                 Surface(
-                    shape = RoundedCornerShape(tokens.shapes.cardCornerDp.dp),
+                    shape = RoundedCornerShape(14.dp),
                     color = tokens.colors.surface,
                     border = BorderStroke(1.dp, tokens.colors.borderSubtle),
                 ) {
@@ -512,7 +512,7 @@ fun GraphicsSettingsScreen(
 
                 // 5. Advanced Graphics (Collapsible)
                 Surface(
-                    shape = RoundedCornerShape(tokens.shapes.cardCornerDp.dp),
+                    shape = RoundedCornerShape(14.dp),
                     color = tokens.colors.surface,
                     border = BorderStroke(1.dp, tokens.colors.borderSubtle),
                 ) {
@@ -1089,7 +1089,7 @@ private fun GfxSectionCard(
 ) {
     val tokens = LocalPeanutsTheme.current
     Surface(
-        shape = RoundedCornerShape(tokens.shapes.cardCornerDp.dp),
+        shape = RoundedCornerShape(14.dp),
         color = tokens.colors.surface,
         border = BorderStroke(1.dp, tokens.colors.borderSubtle),
     ) {
