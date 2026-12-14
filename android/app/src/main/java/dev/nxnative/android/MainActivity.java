@@ -107,6 +107,20 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
             uri -> handleFolderPick(uri, "dlc")
     );
 
+    private final ActivityResultLauncher<String[]> pickLsfgDll = registerForActivityResult(
+            new ActivityResultContracts.OpenDocument(),
+            uri -> {
+                if (uri == null) return;
+                String err = Lsfg.install(this, uri);
+                android.widget.Toast.makeText(
+                        this,
+                        err == null ? "Lossless.dll installed" : ("Lossless.dll error: " + err),
+                        android.widget.Toast.LENGTH_LONG
+                ).show();
+                if (uiHandle != null) uiHandle.requestRefresh();
+            }
+    );
+
     private final ActivityResultLauncher<String[]> pickDriverZip = registerForActivityResult(
             new ActivityResultContracts.OpenDocument(),
             uri -> {
@@ -268,6 +282,11 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
     @Override
     public void onPlayGame(String titleId, String name, String gameDir, String packDir) {
         launchGame(new Game(titleId, name, gameDir, packDir));
+    }
+
+    @Override
+    public void onPickLsfgDll() {
+        pickLsfgDll.launch(new String[]{"*/*"});
     }
 
     @Override

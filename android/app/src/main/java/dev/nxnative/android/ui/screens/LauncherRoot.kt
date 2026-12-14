@@ -111,6 +111,7 @@ interface LauncherActions {
     fun onStopBuild()
     fun onPlayGame(titleId: String, name: String, gameDir: String, packDir: String)
     fun onInstallDriverZip()
+    fun onPickLsfgDll()
 }
 
 private enum class SingleGameStage {
@@ -135,6 +136,14 @@ fun LauncherRoot(
     val state by viewModel.uiState.collectAsState()
     val activity = LocalContext.current as Activity
     val posture = rememberAdaptivePostureState(activity)
+    var settingsRoute by rememberSaveable { mutableStateOf(SettingsRoute.HUB) }
+    var graphicsRefreshTick by remember { mutableIntStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(state.destination) {
+        if (state.destination != LauncherDestination.SETTINGS) settingsRoute = SettingsRoute.HUB
+    }
+    androidx.compose.runtime.LaunchedEffect(state.settings) {
+        graphicsRefreshTick++
+    }
 
     val canNavigateBack = when {
         state.destination == LauncherDestination.SETTINGS -> true
@@ -153,13 +162,17 @@ fun LauncherRoot(
         onBackCompleted = {
             when {
                 state.destination == LauncherDestination.SETTINGS -> {
-                    if (state.isReadyToPlay) {
+                    val parent = settingsRoute.parent()
+                    if (parent != null) {
+                        settingsRoute = parent
+                    } else if (state.isReadyToPlay) {
                         viewModel.returnToReadyScreen()
                     } else {
                         viewModel.selectDestination(LauncherDestination.SETUP)
                     }
                 }
                 state.forceSetupScreen && state.isReadyToPlay -> {
+                    settingsRoute = SettingsRoute.SETUP_FILES
                     viewModel.selectDestination(LauncherDestination.SETTINGS)
                 }
             }

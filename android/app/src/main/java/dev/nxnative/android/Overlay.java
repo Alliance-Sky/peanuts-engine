@@ -96,8 +96,12 @@ final class Overlay {
     private final PowerManager power;
     private List<Cluster> clusters;   // read once: /sys/devices/system/cpu/cpufreq/policy*, main cluster first
     private int ticks, thermal = -1, level = -1, noted = -2, batLevel = -1;
-    private float headroom = Float.NaN, batTemp = Float.NaN;
+    private float headroom = Float.NaN, batTemp = Float.NaN, powerWatts = Float.NaN;
     private boolean charging;
+    private volatile float socTempC = Float.NaN;
+    private final float[] ftRing = new float[60];
+    private int ftIdx, ftCount;
+    private String cachedDriverLabel;
     private long notedAt;
     private final float[] rate = new float[6];
 
@@ -118,6 +122,28 @@ final class Overlay {
         if (am == null) return;
         am.getMemoryInfo(memInfo);
         memAvail = memInfo.availMem; memLow = memInfo.lowMemory; memTotal = memInfo.totalMem;
+        readSocTemp();
+    }
+
+
+    private void readSocTemp() {
+        float hottest = Float.NaN;
+        try {
+            File[] zones = new File("/sys/class/thermal").listFiles((d, n) -> n.startsWith("thermal_zone"));
+            if (zones != null) {
+                for (File z : zones) {
+                    File tf = new File(z, "type"), vf = new File(z, "temp");
+                    if (!tf.isFile() || !vf.isFile()) continue;
+                    String type = new String(Files.readAllBytes(tf.toPath()), StandardCharsets.US_ASCII).trim().toLowerCase(Locale.ROOT);
+                    if (!(type.contains("cpu") || type.contains("gpu") || type.contains("soc") || type.contains("tsens") || type.contains("gpuss"))) continue;
+                    long raw = readLong(vf);
+                    if (raw <= 0) continue;
+                    float c = raw > 1000 ? raw / 1000f : (raw > 150 ? raw / 10f : (float) raw);
+                    if (c > 15f && c < 130f && (Float.isNaN(hottest) || c > hottest)) hottest = c;
+                }
+            }
+        } catch (IOException | SecurityException | RuntimeException ignored) {}
+        socTempC = hottest;
     }
 
     private void askMemory() {
@@ -168,6 +194,14 @@ final class Overlay {
         batTemp = t != Integer.MIN_VALUE ? t / 10f : Float.NaN;
         // plugged in counts: the PNM-N49 reports "discharging" on a 5 V charger that only holds the level
         charging = st == BatteryManager.BATTERY_STATUS_CHARGING || st == BatteryManager.BATTERY_STATUS_FULL || b.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0;
+        int mv = b.getIntExtra(BatteryManager.EXTRA_VOLTAGE, -1);
+        BatteryManager bm = ctx.getSystemService(BatteryManager.class);
+        long ua = bm != null ? bm.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) : Long.MIN_VALUE;
+        if (mv > 0 && ua != Long.MIN_VALUE && ua != 0L) {
+            float w = Math.abs(ua) / 1_000_000f * (mv / 1000f);
+            if (w > 50f) w /= 1000f;
+            powerWatts = (w > 0.05f && w < 60f) ? w : Float.NaN;
+        } else { powerWatts = Float.NaN; }
     }
 
     private float mainCap() {
@@ -206,13 +240,16 @@ final class Overlay {
         ticks++;
         boolean fps = Prefs.overlayItem(ctx, "fps"), dot = Prefs.overlayItem(ctx, "throttle"), gpu = Prefs.overlayItem(ctx, "gpu"),
                 cpu = Prefs.overlayItem(ctx, "cpu"), bat = Prefs.overlayItem(ctx, "battery"), mem = Prefs.overlayItem(ctx, "memory");
-        boolean soc = Prefs.overlayItem(ctx, "soc");   // PEANUTS: SoC temperature (SocTemp)
-        if (!fps && !dot && !gpu && !cpu && !bat && !mem && !soc) return null;   // PEANUTS: && !soc (SocTemp), graph / driver items (Hud)
-        if (mem) askMemory();
+        boolean soc = Prefs.overlayItem(ctx, "soc");
+        boolean graph = Prefs.overlayItem(ctx, "graph");
+        boolean drv = Prefs.overlayItem(ctx, "driver");
+        boolean pwr = Prefs.overlayItem(ctx, "power");
+        if (!fps && !dot && !gpu && !cpu && !bat && !mem && !soc && !graph && !drv && !pwr) return null;
+        if (mem || soc) askMemory();
         if (dot || cpu) readCpu();
         if (dot) { readThermal(); level = level(); note(); }
-        if (bat) readBattery();
-        boolean fresh = (fps || gpu) && Native.fps(rate);
+        if (bat || pwr) readBattery();
+        boolean fresh = (fps || gpu || graph) && Native.fps(rate);
 
         // One short item a line, so that the block fits in the black bar right of the game's 16:9 picture on a wide phone and stays off the game's own HUD
         SpannableStringBuilder s = new SpannableStringBuilder();
@@ -228,6 +265,14 @@ final class Overlay {
             else s.append(String.format(Locale.ROOT, "%.0f fps", rate[0]));
         }
         if (fps && fresh) line(s, String.format(Locale.ROOT, "%.1f ms", rate[2]));
+        if (graph && fresh && rate[2] > 0.1f) {
+            ftRing[ftIdx] = rate[2];
+            ftIdx = (ftIdx + 1) % ftRing.length;
+            if (ftCount < ftRing.length) ftCount++;
+            float maxMs = 0f;
+            for (int i = 0; i < ftCount; i++) if (ftRing[i] > maxMs) maxMs = ftRing[i];
+            if (maxMs > 0.1f) line(s, String.format(Locale.ROOT, "1%% low %.0f fps", 1000f / maxMs));
+        }
         if (fps && (rate[3] == 1 || rate[3] == 2)) line(s, "LSFG");
         if (fps && rate[3] < 0) line(s, "no LSFG");
         if (gpu) {   // PEANUTS: GPU load % and clock (Hud.gpuText)
@@ -237,8 +282,22 @@ final class Overlay {
             line(s, String.format(Locale.ROOT, "GPU %.1f ms", rate[5]));
         }
         if (cpu) caps(s);
+        if (drv) {
+            if (cachedDriverLabel == null) {
+                GpuDriver.Info di = GpuDriver.selected(ctx);
+                cachedDriverLabel = di == null ? "System" : di.name;
+            }
+            line(s, "Drv " + cachedDriverLabel);
+        }
+        if (soc && !Float.isNaN(socTempC)) {
+            line(s, String.format(Locale.ROOT, "SoC %.0f°C", socTempC));
+        }
         if (bat && batLevel >= 0) {
-            /* power telemetry removed */
+            String tStr = Float.isNaN(batTemp) ? "" : String.format(Locale.ROOT, " %.1f°C", batTemp);
+            line(s, (charging ? "⚡" : "Bat ") + batLevel + "%" + tStr);
+        }
+        if (pwr && !Float.isNaN(powerWatts)) {
+            line(s, String.format(Locale.ROOT, "%.1f W", powerWatts));
         }
         if (mem && memTotal > 0) {   // two short lines, as the others: the game process's resident set, then the phone's RAM in use / total, "low" in red when Android says so
             line(s, MemText.app(rss));
