@@ -34,6 +34,14 @@ data class UserProfileEntry(
     val isDefault: Boolean,
 )
 
+data class ActiveProfileInfo(
+    val titleId: String,
+    val name: String,
+    val supportedVersionsLabel: String,
+    val requiresUpdate: Boolean,
+    val requiresFirmwareFonts: Boolean,
+)
+
 data class GlobalSettingsSnapshot(
     val windowResolution: String,
     val availableWindows: List<String>,
@@ -54,6 +62,35 @@ data class GlobalSettingsSnapshot(
  * so no disk I/O or MODE_MULTI_PROCESS SharedPreferences.commit() ever runs on the main thread.
  */
 object EngineBridge {
+
+    @JvmStatic
+    fun resolveActiveProfileSpec(targetTitleId: String?): SetupValidator.ProfileSpec? {
+        val target = targetTitleId?.trim().orEmpty()
+        val prof = if (target.isNotEmpty()) {
+            Profile.of(target.uppercase()) ?: Profile.all().firstOrNull()
+        } else {
+            Profile.all().firstOrNull()
+        } ?: return null
+        val versions = prof.buildMap().keys
+        return SetupValidator.ProfileSpec(
+            prof.titleId,
+            prof.name,
+            versions,
+            prof.supportedShort(),
+            prof.firmwareFonts,
+        )
+    }
+
+    suspend fun loadActiveProfile(targetTitleId: String?): ActiveProfileInfo? = withContext(Dispatchers.IO) {
+        val spec = resolveActiveProfileSpec(targetTitleId) ?: return@withContext null
+        ActiveProfileInfo(
+            titleId = spec.titleId,
+            name = spec.name,
+            supportedVersionsLabel = spec.versionsDescription(),
+            requiresUpdate = spec.requiresUpdate,
+            requiresFirmwareFonts = spec.requiresFirmwareFonts,
+        )
+    }
 
     suspend fun loadLibrary(context: Context): List<GameEntry> = withContext(Dispatchers.IO) {
         val appCtx = context.applicationContext

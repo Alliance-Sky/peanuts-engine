@@ -36,6 +36,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
@@ -101,6 +102,7 @@ import dev.nxnative.android.ui.state.LauncherUiState
 import dev.nxnative.android.ui.state.LauncherViewModel
 import dev.nxnative.android.ui.theme.LocalPeanutsTheme
 import dev.nxnative.android.ui.theme.PeanutsTheme
+import kotlinx.coroutines.flow.SharedFlow
 
 interface LauncherActions {
     fun onAllowFilesAccess()
@@ -115,7 +117,6 @@ interface LauncherActions {
 }
 
 data class HostUiEvent(
-    val id: Int = 0,
     val type: String = "",
     val str1: String = "",
     val str2: String = "",
@@ -128,30 +129,29 @@ data class HostUiEvent(
 fun PeanutsLauncherRoot(
     activity: ComponentActivity,
     actions: LauncherActions,
-    refreshSignal: Int,
-    hostEvent: HostUiEvent,
+    hostEvents: SharedFlow<HostUiEvent>,
     viewModel: LauncherViewModel = viewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val posture = rememberAdaptivePostureState(activity)
 
-    LaunchedEffect(refreshSignal) {
-        if (refreshSignal > 0) viewModel.refresh()
-    }
-
-    LaunchedEffect(hostEvent.id) {
-        if (hostEvent.id <= 0) return@LaunchedEffect
-        when (hostEvent.type) {
-            "game_folder" -> viewModel.updateGameFolder(hostEvent.str1, hostEvent.str2)
-            "update_folder" -> viewModel.updateUpdateFolder(hostEvent.str1, hostEvent.str2)
-            "dlc_folder" -> viewModel.updateDlcFolder(hostEvent.str1, hostEvent.str2, hostEvent.int1)
-            "build_progress" -> viewModel.updateBuildProgress(
-                isBuilding = hostEvent.flag1,
-                indeterminate = hostEvent.flag2,
-                percent = hostEvent.int1,
-                statusText = hostEvent.str1,
-                isError = hostEvent.str2 == "error",
-            )
+    LaunchedEffect(hostEvents) {
+        hostEvents.collect { ev ->
+            when (ev.type) {
+                "refresh" -> viewModel.refresh()
+                "verifying" -> viewModel.setVerifying(ev.flag1, ev.str1)
+                "row_error" -> viewModel.setRowError(ev.str1, ev.str2)
+                "game_folder" -> viewModel.updateGameFolder(ev.str1, ev.str2, ev.flag1, ev.flag2)
+                "update_folder" -> viewModel.updateUpdateFolder(ev.str1, ev.str2)
+                "dlc_folder" -> viewModel.updateDlcFolder(ev.str1, ev.str2, ev.int1)
+                "build_progress" -> viewModel.updateBuildProgress(
+                    isBuilding = ev.flag1,
+                    indeterminate = ev.flag2,
+                    percent = ev.int1,
+                    statusText = ev.str1,
+                    isError = ev.str2 == "error",
+                )
+            }
         }
     }
 
@@ -329,7 +329,6 @@ private fun SingleGameSetupWorkspace(
 
         val bottomPad = contentPadding.calculateBottomPadding() + 20.dp
 
-        // Tabletop / Horizontal Hinge Foldable: top screen = Hero + Actions, bottom screen = 6 Setup items.
         if (posture.posture == DevicePosture.TABLETOP_HORIZONTAL_HINGE) {
             val hingeGapDp = with(LocalDensity.current) {
                 (posture.hingeBoundsPx?.height() ?: 0).toDp().coerceAtLeast(12.dp)
@@ -358,7 +357,6 @@ private fun SingleGameSetupWorkspace(
             return
         }
 
-        // Book Foldable / Tablet / Wide Landscape: 2-pane split (Hero+Build left, 6 Setup items right).
         if (posture.isDualPaneRecommended) {
             val hingeGapDp = with(LocalDensity.current) {
                 (posture.hingeBoundsPx?.width() ?: 0).toDp().coerceAtLeast(16.dp)
@@ -395,7 +393,6 @@ private fun SingleGameSetupWorkspace(
             return
         }
 
-        // Compact Portrait / Medium Single-Pane: Hero + 6 Setup items + Setup & Build CTA.
         SetupChecklistColumn(
             state = state,
             actions = actions,
@@ -415,20 +412,30 @@ private fun GameHeroAndActionsCard(
     val tokens = LocalPeanutsTheme.current
     val cfg = LocalUiConfig.current
     val game = state.installedGame
+    val profile = state.activeProfile
     val build = state.buildProgress
+    val verifying = state.setup.isVerifying
 
     val statusColor = when {
-        build.isBuilding -> tokens.colors.statusWorking
+        build.isBuilding || verifying -> tokens.colors.statusWorking
         build.isError -> tokens.colors.statusError
         state.isReadyToPlay -> tokens.colors.statusReady
         else -> tokens.colors.statusWarning
     }
     val statusText = when {
+        verifying -> "VERIFYING"
         build.isBuilding -> "BUILDING"
-        build.isError -> "BUILD FAILED"
+        build.isError -> "ACTION NEEDED"
         state.isReadyToPlay -> "READY TO PLAY"
         else -> "SETUP REQUIRED"
     }
+
+    val heroTitle = game?.name?.ifBlank { null }
+        ?: profile?.name?.ifBlank { null }
+        ?: cfg.brand.appName
+    val heroTid = game?.titleId?.ifBlank { null }
+        ?: profile?.titleId?.ifBlank { null }
+        ?: cfg.targetTitleId
 
     Surface(
         shape = MaterialTheme.shapes.large,
@@ -453,23 +460,29 @@ private fun GameHeroAndActionsCard(
 
             Column {
                 Text(
-                    text = game?.name ?: cfg.brand.appName,
+                    text = heroTitle,
                     style = MaterialTheme.typography.headlineMedium,
                     color = tokens.colors.textPrimary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                val tid = game?.titleId?.ifBlank { cfg.targetTitleId } ?: cfg.targetTitleId
-                if (tid.isNotBlank()) {
+                val metaLine = buildString {
+                    if (heroTid.isNotBlank()) append(heroTid)
+                    if (profile != null && profile.supportedVersionsLabel.isNotBlank()) {
+                        if (isNotEmpty()) append("  •  ")
+                        append("v${profile.supportedVersionsLabel}")
+                    }
+                }
+                if (metaLine.isNotBlank()) {
                     Spacer(Modifier.height(4.dp))
-                    Text(tid, style = tokens.telemetryStyle, color = tokens.colors.textSecondary)
+                    Text(metaLine, style = tokens.telemetryStyle, color = tokens.colors.textSecondary)
                 }
             }
 
-            if (build.isBuilding || build.statusText.isNotBlank()) {
+            if (build.isBuilding || verifying || build.statusText.isNotBlank()) {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (build.isBuilding) {
-                        if (build.indeterminate) {
+                    if (build.isBuilding || verifying) {
+                        if (build.indeterminate || verifying) {
                             LinearProgressIndicator(
                                 color = tokens.colors.accent,
                                 trackColor = tokens.colors.surfaceElevated,
@@ -501,7 +514,7 @@ private fun GameHeroAndActionsCard(
                 if (state.isReadyToPlay && game != null) {
                     Button(
                         onClick = { actions.onPlayGame(game.titleId, game.name, game.gameDir, game.packDir) },
-                        enabled = !build.isBuilding,
+                        enabled = !build.isBuilding && !verifying,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = tokens.colors.accent,
                             contentColor = tokens.colors.onAccent,
@@ -537,7 +550,13 @@ private fun GameHeroAndActionsCard(
                     ) {
                         Icon(Icons.Filled.Build, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text(if (build.isBuilding) "Building..." else "Setup and Build")
+                        Text(
+                            when {
+                                verifying -> "Verifying..."
+                                build.isBuilding -> "Building..."
+                                else -> "Setup and Build"
+                            },
+                        )
                     }
                 }
             }
@@ -554,7 +573,16 @@ private fun SetupChecklistColumn(
     modifier: Modifier = Modifier,
 ) {
     val setup = state.setup
-    val busy = state.buildProgress.isBuilding
+    val profile = state.activeProfile
+    val busy = state.buildProgress.isBuilding || setup.isVerifying
+
+    val updateDefaultSubtitle = when {
+        setup.gameIsNupOrDump -> "Not needed for .nup or dump folder"
+        setup.gameIncludesSupportedUpdate -> "Included in selected Base Game file"
+        state.updateRequired && profile != null && profile.supportedVersionsLabel.isNotBlank() ->
+            "Required: Update v${profile.supportedVersionsLabel} (.nsp/.xci)"
+        else -> "Optional (matching game Update .nsp/.xci)"
+    }
 
     LazyColumn(
         contentPadding = contentPadding,
@@ -576,7 +604,9 @@ private fun SetupChecklistColumn(
                 icon = Icons.Filled.VerifiedUser,
                 title = "Allow Files Access",
                 subtitle = if (setup.hasAllFilesAccess) "Granted" else "Required to read game, update, and DLC folders",
+                errorMessage = "",
                 completed = setup.hasAllFilesAccess,
+                actionLabel = if (setup.hasAllFilesAccess) "Granted" else "Allow",
                 enabled = !busy,
                 onClick = actions::onAllowFilesAccess,
             )
@@ -586,8 +616,10 @@ private fun SetupChecklistColumn(
             SetupItemRow(
                 icon = Icons.Filled.Key,
                 title = "Select Prod Keys",
-                subtitle = if (setup.hasProdKeys) "prod.keys installed & verified" else "Select prod.keys (required for NSP / XCI)",
+                subtitle = if (setup.hasProdKeys) "Verified prod.keys installed" else "Required for NSP / XCI / Firmware",
+                errorMessage = setup.keysError,
                 completed = setup.hasProdKeys,
+                actionLabel = if (setup.hasProdKeys) "Change" else "Select",
                 enabled = !busy,
                 onClick = actions::onSelectProdKeys,
             )
@@ -597,8 +629,16 @@ private fun SetupChecklistColumn(
             SetupItemRow(
                 icon = Icons.Filled.Memory,
                 title = "Select Firmware",
-                subtitle = if (setup.hasFirmware) "Firmware shared fonts installed" else "Optional — select firmware .zip",
+                subtitle = if (setup.hasFirmware) {
+                    "Switch shared fonts installed"
+                } else if (profile?.requiresFirmwareFonts == true) {
+                    "Required (.zip archive containing .nca files)"
+                } else {
+                    "Optional (.zip archive containing .nca files)"
+                },
+                errorMessage = setup.firmwareError,
                 completed = setup.hasFirmware,
+                actionLabel = if (setup.hasFirmware) "Change" else "Select",
                 enabled = !busy,
                 onClick = actions::onSelectFirmware,
             )
@@ -606,10 +646,18 @@ private fun SetupChecklistColumn(
 
         item(key = "step_game_folder", contentType = "setup_row") {
             SetupItemRow(
-                icon = Icons.Filled.FolderOpen,
+                icon = Icons.Filled.Folder,
                 title = "Select Game Folder",
-                subtitle = setup.gameFolderSummary.ifBlank { "Pick folder containing base NSP / XCI / NUP or dump" },
-                completed = setup.gameFolderPath.isNotBlank(),
+                subtitle = setup.gameFolderSummary.ifBlank {
+                    if (profile != null) {
+                        "Required: ${profile.name} (.nsp/.xci/.nsz/.xcz/.nup)"
+                    } else {
+                        "Required (Base Game .nsp/.xci/.nsz/.xcz/.nup or dump)"
+                    }
+                },
+                errorMessage = setup.gameError,
+                completed = setup.gameFolderPath.isNotBlank() && setup.gameError.isBlank(),
+                actionLabel = if (setup.gameFolderPath.isNotBlank()) "Change" else "Select",
                 enabled = !busy,
                 onClick = actions::onSelectGameFolder,
             )
@@ -619,9 +667,12 @@ private fun SetupChecklistColumn(
             SetupItemRow(
                 icon = Icons.Filled.SystemUpdate,
                 title = "Select Update Folder",
-                subtitle = setup.updateFolderSummary.ifBlank { "Optional — pick folder containing game update" },
-                completed = setup.updateFolderPath.isNotBlank(),
-                enabled = !busy,
+                subtitle = setup.updateFolderSummary.ifBlank { updateDefaultSubtitle },
+                errorMessage = setup.updateError,
+                completed = (setup.updateFolderPath.isNotBlank() && setup.updateError.isBlank()) ||
+                    setup.gameIncludesSupportedUpdate,
+                actionLabel = if (setup.updateFolderPath.isNotBlank()) "Change" else "Select",
+                enabled = !busy && !setup.gameIsNupOrDump,
                 onClick = actions::onSelectUpdateFolder,
             )
         }
@@ -630,15 +681,20 @@ private fun SetupChecklistColumn(
             SetupItemRow(
                 icon = Icons.Filled.Extension,
                 title = "Select DLC Folder",
-                subtitle = setup.dlcFolderSummary.ifBlank { "Optional — pick folder containing DLC files" },
-                completed = setup.dlcFolderPath.isNotBlank(),
-                enabled = !busy,
+                subtitle = setup.dlcFolderSummary.ifBlank {
+                    if (setup.gameIsNupOrDump) "Not needed for .nup or dump folder"
+                    else "Optional (matching game DLC .nsp/.xci)"
+                },
+                errorMessage = setup.dlcError,
+                completed = setup.dlcFolderPath.isNotBlank() && setup.dlcCount > 0 && setup.dlcError.isBlank(),
+                actionLabel = if (setup.dlcFolderPath.isNotBlank()) "Change" else "Select",
+                enabled = !busy && !setup.gameIsNupOrDump,
                 onClick = actions::onSelectDlcFolder,
             )
         }
 
         if (showPrimaryButtons) {
-            item(key = "ext_slots", contentType = "extensions") {
+            item(key = "dev_slots", contentType = "slots") {
                 DeveloperExtensionSlots(state = state)
             }
         }
@@ -650,23 +706,27 @@ private fun SetupItemRow(
     icon: ImageVector,
     title: String,
     subtitle: String,
+    errorMessage: String,
     completed: Boolean,
+    actionLabel: String,
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
     val tokens = LocalPeanutsTheme.current
     var focused by remember { mutableStateOf(false) }
+    val hasError = errorMessage.isNotBlank()
 
     val borderColor = when {
         focused -> tokens.colors.accent
+        hasError -> tokens.colors.statusError
         completed -> tokens.colors.statusReady.copy(alpha = 0.45f)
         else -> tokens.colors.borderSubtle
     }
 
     Surface(
         shape = MaterialTheme.shapes.medium,
-        color = if (focused) tokens.colors.surfaceElevated else tokens.colors.surface,
-        border = BorderStroke(if (focused) 2.dp else 1.dp, borderColor),
+        color = tokens.colors.surface,
+        border = BorderStroke(if (focused || hasError) 1.5.dp else 1.dp, borderColor),
         modifier = Modifier
             .fillMaxWidth()
             .onFocusChanged { focused = it.isFocused }
@@ -677,7 +737,7 @@ private fun SetupItemRow(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 14.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
         ) {
             Box(
                 contentAlignment = Alignment.Center,
@@ -685,65 +745,88 @@ private fun SetupItemRow(
                     .size(40.dp)
                     .clip(MaterialTheme.shapes.small)
                     .background(
-                        if (completed) tokens.colors.statusReady.copy(alpha = 0.14f)
-                        else tokens.colors.surfaceElevated,
+                        when {
+                            hasError -> tokens.colors.statusError.copy(alpha = 0.14f)
+                            completed -> tokens.colors.statusReady.copy(alpha = 0.14f)
+                            else -> tokens.colors.surfaceElevated
+                        },
                     ),
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (completed) tokens.colors.statusReady else tokens.colors.accent,
-                    modifier = Modifier.size(22.dp),
+                    tint = when {
+                        hasError -> tokens.colors.statusError
+                        completed -> tokens.colors.statusReady
+                        else -> tokens.colors.textSecondary
+                    },
+                    modifier = Modifier.size(20.dp),
                 )
             }
+
             Spacer(Modifier.width(12.dp))
+
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = tokens.colors.textPrimary,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = tokens.colors.textPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Icon(
+                        imageVector = when {
+                            hasError -> Icons.Filled.ErrorOutline
+                            completed -> Icons.Filled.CheckCircle
+                            else -> Icons.Filled.RadioButtonUnchecked
+                        },
+                        contentDescription = null,
+                        tint = when {
+                            hasError -> tokens.colors.statusError
+                            completed -> tokens.colors.statusReady
+                            else -> tokens.colors.textSecondary
+                        },
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (completed) tokens.colors.statusReady else tokens.colors.textSecondary,
-                    maxLines = 2,
+                    text = if (hasError) errorMessage else subtitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (hasError) tokens.colors.statusError else tokens.colors.textSecondary,
+                    maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+
             Spacer(Modifier.width(10.dp))
-            Icon(
-                imageVector = if (completed) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
-                contentDescription = null,
-                tint = if (completed) tokens.colors.statusReady else tokens.colors.textSecondary,
-                modifier = Modifier.size(22.dp),
-            )
+
+            OutlinedButton(
+                onClick = onClick,
+                enabled = enabled,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                border = BorderStroke(
+                    1.dp,
+                    if (hasError) tokens.colors.statusError else tokens.colors.borderSubtle,
+                ),
+            ) {
+                Text(actionLabel, style = MaterialTheme.typography.labelLarge)
+            }
         }
     }
 }
 
 @Composable
 private fun DeveloperExtensionSlots(state: LauncherUiState) {
-    val tokens = LocalPeanutsTheme.current
-    val tid = state.installedGame?.titleId ?: state.config.targetTitleId
-    val slots = remember(tid) { UiExtensionRegistry.gameSectionsFor(tid) }
+    val tid = state.installedGame?.titleId ?: state.activeProfile?.titleId ?: return
+    val slots = UiExtensionRegistry.gameSectionsFor(tid)
     if (slots.isEmpty()) return
-
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        slots.forEach { slot ->
-            Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = tokens.colors.surface,
-                border = BorderStroke(1.dp, tokens.colors.borderSubtle),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(modifier = Modifier.padding(14.dp)) {
-                    Text(slot.title, style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(8.dp))
-                    slot.content(tid)
-                }
-            }
+        for (slot in slots) {
+            slot.content(tid)
         }
     }
 }
@@ -758,9 +841,7 @@ private fun SettingsWorkspace(
     actions: LauncherActions,
 ) {
     val tokens = LocalPeanutsTheme.current
-    val cfg = LocalUiConfig.current
     val settings = state.settings
-
     val topBarInsets = if (posture.navChrome == NavChrome.BOTTOM_BAR) {
         WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
     } else {
@@ -784,7 +865,7 @@ private fun SettingsWorkspace(
                 containerColor = tokens.colors.canvas,
                 titleContentColor = tokens.colors.textPrimary,
             ),
-            title = { Text("Settings") },
+            title = { Text("Settings", style = MaterialTheme.typography.titleLarge) },
         )
 
         if (settings == null) {
@@ -794,145 +875,78 @@ private fun SettingsWorkspace(
             return
         }
 
-        LazyColumn(
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                end = 16.dp,
-                top = 4.dp,
-                bottom = contentPadding.calculateBottomPadding() + 24.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+        val activeDriverLabel = settings.installedDrivers
+            .firstOrNull { it.folderName == settings.selectedDriverFolder }
+            ?.label ?: "System Default"
+
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 880.dp),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = contentPadding.calculateBottomPadding() + 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item(key = "sec_display", contentType = "settings_card") {
-                SettingsSectionCard(title = "Graphics & Display") {
-                    Text(
-                        "Default Window Resolution",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = tokens.colors.textSecondary,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        settings.availableWindows.take(4).forEach { res ->
-                            val active = res == settings.windowResolution
-                            FilledTonalButton(
-                                onClick = { viewModel.setWindowResolution(res) },
-                                colors = if (active) {
-                                    ButtonDefaults.filledTonalButtonColors(
-                                        containerColor = tokens.colors.accent,
-                                        contentColor = tokens.colors.onAccent,
-                                    )
-                                } else {
-                                    ButtonDefaults.filledTonalButtonColors()
-                                },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                                modifier = Modifier.height(40.dp),
-                            ) {
-                                Text(res, style = tokens.telemetrySmallStyle, maxLines = 1)
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    SettingsToggleRow(
-                        title = "Performance HUD Overlay",
-                        subtitle = "Show FPS & frame-time telemetry in-game",
-                        checked = settings.overlayEnabled,
-                        onCheckedChange = viewModel::setOverlayEnabled,
-                    )
-                    SettingsToggleRow(
-                        title = "Automatic Screen Rotation",
-                        subtitle = "Follow device orientation instead of locking landscape",
-                        checked = settings.rotationAuto,
-                        onCheckedChange = viewModel::setRotationAuto,
-                    )
-                }
-            }
-
-            item(key = "sec_input", contentType = "settings_card") {
-                SettingsSectionCard(title = "Controls & Performance") {
-                    SettingsToggleRow(
-                        title = "Controller Rumble",
-                        subtitle = "Default vibration state for the game",
-                        checked = settings.rumbleDefault,
-                        onCheckedChange = viewModel::setRumbleDefault,
-                    )
-                    SettingsToggleRow(
-                        title = "Pin Threads to Fast Cores",
-                        subtitle = "Experimental CPU affinity hint",
-                        checked = settings.pinThreadsDefault,
-                        onCheckedChange = viewModel::setPinThreadsDefault,
-                    )
-                }
-            }
-
-            if (cfg.features.drivers) {
-                item(key = "sec_drivers", contentType = "settings_card") {
-                    SettingsSectionCard(title = "GPU Drivers") {
-                        Row(
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                text = settings.installedDrivers
-                                    .firstOrNull { it.folderName == settings.selectedDriverFolder }
-                                    ?.label ?: "System Vulkan Driver",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = tokens.colors.textSecondary,
-                                modifier = Modifier.weight(1f),
-                            )
-                            OutlinedButton(
-                                onClick = actions::onInstallDriverZip,
-                                modifier = Modifier.height(44.dp),
-                            ) {
-                                Icon(Icons.Filled.Folder, contentDescription = null)
-                                Spacer(Modifier.width(6.dp))
-                                Text("Install ZIP")
-                            }
-                        }
-                        if (settings.installedDrivers.isNotEmpty()) {
-                            Spacer(Modifier.height(10.dp))
-                            DriverOptionRow(
-                                label = "System Vulkan Driver",
-                                selected = settings.selectedDriverFolder == null,
-                                onClick = { viewModel.selectDriver(null) },
-                            )
-                            settings.installedDrivers.forEach { d ->
-                                DriverOptionRow(
-                                    label = d.label,
-                                    selected = d.folderName == settings.selectedDriverFolder,
-                                    onClick = { viewModel.selectDriver(d.folderName) },
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            item(key = "sec_about", contentType = "settings_card") {
-                SettingsSectionCard(title = "Displays & Build") {
-                    Text(
-                        "Posture: ${posture.widthTier.name} / ${posture.posture.name}" +
-                            (if (posture.hasSecondaryDeviceDisplay) " · Secondary Display Ready" else "") +
-                            (if (posture.isTvConnected) " · TV Connected" else ""),
-                        style = tokens.telemetrySmallStyle,
-                        color = tokens.colors.textSecondary,
-                    )
-                    if (cfg.brand.showBuildTag) {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(vertical = 8.dp),
-                            color = tokens.colors.borderSubtle,
+            Box(modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SettingsSectionCard(title = "Display & Performance") {
+                        SettingsToggleRow(
+                            title = "On-Screen FPS Overlay",
+                            subtitle = "Show live FPS, frame time, and GPU telemetry",
+                            checked = settings.overlayEnabled,
+                            onCheckedChange = viewModel::setOverlayEnabled,
                         )
+                        HorizontalDivider(color = tokens.colors.borderSubtle)
+                        SettingsToggleRow(
+                            title = "Pin CPU Threads",
+                            subtitle = "Keep main emulation threads on performance cores",
+                            checked = settings.pinThreadsDefault,
+                            onCheckedChange = viewModel::setPinThreadsDefault,
+                        )
+                        HorizontalDivider(color = tokens.colors.borderSubtle)
+                        SettingsToggleRow(
+                            title = "Controller Rumble",
+                            subtitle = "Enable HD rumble forwarding to connected pads",
+                            checked = settings.rumbleDefault,
+                            onCheckedChange = viewModel::setRumbleDefault,
+                        )
+                        HorizontalDivider(color = tokens.colors.borderSubtle)
+                        SettingsToggleRow(
+                            title = "Auto Rotation",
+                            subtitle = "Rotate gameplay automatically with device orientation",
+                            checked = settings.rotationAuto,
+                            onCheckedChange = viewModel::setRotationAuto,
+                        )
+                    }
+
+                    SettingsSectionCard(title = "GPU Driver") {
                         Text(
-                            "Build: ${settings.buildTag}",
-                            style = tokens.telemetrySmallStyle,
+                            text = "Active: $activeDriverLabel",
+                            style = tokens.telemetryStyle,
                             color = tokens.colors.textSecondary,
                         )
+                        Spacer(Modifier.height(8.dp))
+                        DriverOptionRow(
+                            label = "System Default",
+                            selected = settings.selectedDriverFolder == null,
+                            onClick = { viewModel.selectDriver(null) },
+                        )
+                        for (driver in settings.installedDrivers) {
+                            DriverOptionRow(
+                                label = driver.label,
+                                selected = driver.folderName == settings.selectedDriverFolder,
+                                onClick = { viewModel.selectDriver(driver.folderName) },
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedButton(
+                            onClick = actions::onInstallDriverZip,
+                            border = BorderStroke(1.dp, tokens.colors.borderSubtle),
+                        ) {
+                            Icon(Icons.Filled.FolderOpen, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Install Turnip / Vulkan Driver (.zip)")
+                        }
                     }
                 }
             }
@@ -947,13 +961,13 @@ private fun SettingsSectionCard(
 ) {
     val tokens = LocalPeanutsTheme.current
     Surface(
-        shape = MaterialTheme.shapes.large,
+        shape = MaterialTheme.shapes.medium,
         color = tokens.colors.surface,
         border = BorderStroke(1.dp, tokens.colors.borderSubtle),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = tokens.colors.textPrimary)
+            Text(title, style = MaterialTheme.typography.titleMedium, color = tokens.colors.accent)
             Spacer(Modifier.height(10.dp))
             content()
         }
@@ -970,10 +984,9 @@ private fun SettingsToggleRow(
     val tokens = LocalPeanutsTheme.current
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp),
+            .padding(vertical = 8.dp),
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title, style = MaterialTheme.typography.bodyMedium, color = tokens.colors.textPrimary)

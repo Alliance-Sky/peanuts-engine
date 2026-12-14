@@ -2,12 +2,14 @@ package dev.nxnative.android;
 
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.DocumentsContract;
+import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.util.Log;
 import android.widget.Toast;
@@ -19,18 +21,19 @@ import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import dev.nxnative.android.ui.PeanutsUiHandle;
 import dev.nxnative.android.ui.PeanutsUiHost;
+import dev.nxnative.android.ui.config.UiConfig;
+import dev.nxnative.android.ui.config.UiConfigLoader;
 import dev.nxnative.android.ui.screens.LauncherActions;
 import dev.peanuts.GameReturn;
 import dev.peanuts.PeanutsPrefs;
@@ -45,8 +48,8 @@ import dev.peanuts.mods.ModStore;
 
 /**
  * Single-game ComponentActivity shell for the generic Jetpack Compose UI.
- * Handles the 6 setup steps (Files Access, Prod Keys, Firmware, Game/Update/DLC Folders),
- * Setup & Build via BuildPipeline, GameActivity launch via Screens, ModdedBuild safety gate, and AdbControl.
+ * Enforces strict profile-driven multi-layer validation (SetupValidator + Profile + ImporterPort)
+ * for prod.keys, Firmware .zip, Game Folder, Update Folder (including supported build version), and DLC Folder.
  */
 public class MainActivity extends ComponentActivity implements LauncherActions {
     private final ExecutorService io = Executors.newSingleThreadExecutor();
@@ -54,8 +57,18 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
 
     private volatile boolean building = false;
     private volatile File selectedGameFolder;
+    private volatile File selectedBaseInput;
+    private volatile String selectedBaseTitleId = "";
+    private volatile String selectedBaseAppId = "";
+    private volatile String selectedBaseName = "";
+    private volatile boolean selectedBaseIsNupOrDump = false;
+    private volatile boolean selectedBaseIncludesUpdate = false;
+
     private volatile File selectedUpdateFolder;
+    private volatile File selectedUpdateFile;
+
     private volatile File selectedDlcFolder;
+    private volatile List<File> selectedDlcFiles = new ArrayList<>();
 
     private final ActivityResultLauncher<String[]> pickProdKeys = registerForActivityResult(
             new ActivityResultContracts.OpenDocument(),
@@ -144,16 +157,16 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
 
     @Override
     public void onSelectProdKeys() {
+        // Android has no standard MIME type for .keys files; strict content & JNI validation runs before saving.
         pickProdKeys.launch(new String[]{"*/*"});
     }
 
     @Override
     public void onSelectFirmware() {
+        // Restrict picker to ZIP archives only (no */* wildcard).
         pickFirmwareZip.launch(new String[]{
                 "application/zip",
-                "application/x-zip-compressed",
-                "application/octet-stream",
-                "*/*"
+                "application/x-zip-compressed"
         });
     }
 
@@ -198,94 +211,148 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
     public void onInstallDriverZip() {
         pickDriverZip.launch(new String[]{
                 "application/zip",
-                "application/x-zip-compressed",
-                "application/octet-stream"
+                "application/x-zip-compressed"
         });
     }
 
-    // ---- Setup Handlers (off main thread) ----
+    // ---- Strict Off-Main-Thread Setup Handlers ----
 
     private boolean hasAllFilesAccess() {
         return Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager();
     }
 
+    private SetupValidator.ProfileSpec activeProfileSpec() {
+        UiConfig cfg = UiConfigLoader.INSTANCE.load(this);
+        return EngineBridge.resolveActiveProfileSpec(cfg.getTargetTitleId());
+    }
+
     private void installKeysAsync(Uri uri) {
+        runOnUiThread(() -> {
+            if (uiHandle != null) uiHandle.setVerifying(true, "Verifying prod.keys...");
+        });
         io.execute(() -> {
+            File tmp = new File(getCacheDir(), "prod.keys.staging");
             try {
+                UriMeta meta = queryUriMeta(uri);
+                if (SetupValidator.isForbiddenKeysName(meta.displayName)) {
+                    rejectRow("keys", "Invalid file (" + meta.displayName + "). Select a Switch prod.keys text file.");
+                    return;
+                }
+                if (meta.size == 0) {
+                    rejectRow("keys", "Selected file is empty.");
+                    return;
+                }
+                if (meta.size > SetupValidator.MAX_KEYS_BYTES) {
+                    rejectRow("keys", "File is too large (> 2 MB). Select your prod.keys text file.");
+                    return;
+                }
+
+                copyUriToFileCapped(uri, tmp, SetupValidator.MAX_KEYS_BYTES);
+                SetupValidator.ValidationResult check = SetupValidator.validateKeysFile(tmp);
+                if (!check.valid) {
+                    rejectRow("keys", check.error);
+                    return;
+                }
+
+                ImporterPort imp = ImporterPort.get();
+                if (imp.available()) {
+                    int rc = imp.keys(tmp.getPath());
+                    if (rc != 0) {
+                        String err = imp.lastError();
+                        File existing = PeanutsPrefs.keysFile(this);
+                        if (SetupValidator.isValidKeysFile(existing)) {
+                            imp.keys(existing.getPath());
+                        }
+                        rejectRow("keys", "Invalid prod.keys: " + (err != null && !err.isEmpty() ? err : "failed key check"));
+                        return;
+                    }
+                }
+
                 File dst = PeanutsPrefs.keysFile(this);
                 if (dst.getParentFile() != null) dst.getParentFile().mkdirs();
-                copyUriToFile(uri, dst);
-                boolean ok = ImporterPort.ensureKeys(this);
-                String err = ok ? null : ImporterPort.get().lastError();
+                copyFileAtomically(tmp, dst);
+                if (imp.available()) {
+                    imp.keys(dst.getPath());
+                    ImporterPort.ensureKeys(this);
+                }
+
                 runOnUiThread(() -> {
                     if (uiHandle != null) {
-                        uiHandle.setBuildProgress(
-                                false,
-                                false,
-                                0,
-                                ok ? "prod.keys verified." : "Keys check failed: " + (err != null ? err : "invalid keys"),
-                                !ok
-                        );
+                        uiHandle.setRowError("keys", "");
+                        uiHandle.setBuildProgress(false, false, 0, "prod.keys verified and installed.", false);
                         uiHandle.requestRefresh();
                     }
                 });
             } catch (Exception e) {
-                runOnUiThread(() -> {
-                    if (uiHandle != null) {
-                        uiHandle.setBuildProgress(false, false, 0, "Failed to save prod.keys: " + e.getMessage(), true);
-                    }
-                });
+                rejectRow("keys", "Could not verify prod.keys: " + e.getMessage());
+            } finally {
+                if (tmp.exists()) tmp.delete();
             }
         });
     }
 
     private void installFirmwareAsync(Uri uri) {
+        runOnUiThread(() -> {
+            if (uiHandle != null) uiHandle.setVerifying(true, "Verifying Switch firmware archive...");
+        });
         io.execute(() -> {
-            if (!ImporterPort.ensureKeys(this)) {
-                runOnUiThread(() -> {
-                    if (uiHandle != null) {
-                        uiHandle.setBuildProgress(false, false, 0, "Select prod.keys before installing firmware.", true);
-                    }
-                });
+            if (!ensureVerifiedKeysLoaded()) {
+                rejectRow("firmware", "Select a valid prod.keys file first before installing firmware.");
                 return;
             }
-            runOnUiThread(() -> {
-                if (uiHandle != null) uiHandle.setBuildProgress(true, true, 0, "Extracting firmware shared fonts...", false);
-            });
             File tmp = null;
             try {
+                UriMeta meta = queryUriMeta(uri);
+                if (meta.displayName != null && !SetupValidator.isValidFirmwareZipName(meta.displayName)) {
+                    rejectRow("firmware", "Invalid file (" + meta.displayName + "). Select a Switch firmware .zip archive.");
+                    return;
+                }
+
                 String local = PathUtil.documentToPath(uri);
                 File fwFile = (local != null && new File(local).isFile() && new File(local).canRead())
                         ? new File(local) : null;
                 if (fwFile == null) {
                     tmp = new File(getCacheDir(), "firmware-import.zip");
-                    copyUriToFile(uri, tmp);
+                    copyUriToFileCapped(uri, tmp, 2L * 1024L * 1024L * 1024L);
                     fwFile = tmp;
                 }
+
+                SetupValidator.ValidationResult zipCheck = SetupValidator.validateFirmwareZipFile(fwFile);
+                if (!zipCheck.valid) {
+                    rejectRow("firmware", zipCheck.error);
+                    return;
+                }
+
+                runOnUiThread(() -> {
+                    if (uiHandle != null) {
+                        uiHandle.setBuildProgress(true, true, 0,
+                                "Extracting firmware shared fonts (" + zipCheck.count + " NCAs)...", false);
+                    }
+                });
+
                 File out = PeanutsPrefs.fontsDir(this);
                 out.mkdirs();
                 ImporterPort imp = ImporterPort.get();
                 int r = imp.firmwareFonts(fwFile.getPath(), out.getPath());
                 String err = imp.lastError();
-                if (r == 0) PeanutsPrefs.firmwareRead(this, 3);
+                if (r != 0 || !PeanutsPrefs.hasFonts(this)) {
+                    rejectRow("firmware", "Firmware verification failed: "
+                            + (err != null && !err.isEmpty() ? err : "shared fonts not found or keys mismatch"));
+                    return;
+                }
+
+                PeanutsPrefs.firmwareRead(this, 3);
                 runOnUiThread(() -> {
                     if (uiHandle != null) {
-                        uiHandle.setBuildProgress(
-                                false,
-                                false,
-                                r == 0 ? 100 : 0,
-                                r == 0 ? "Firmware shared fonts installed." : "Firmware failed: " + (err != null ? err : "code " + r),
-                                r != 0
-                        );
+                        uiHandle.setRowError("firmware", "");
+                        uiHandle.setBuildProgress(false, false, 100, "Switch firmware verified and installed.", false);
                         uiHandle.requestRefresh();
                     }
                 });
             } catch (Exception e) {
-                runOnUiThread(() -> {
-                    if (uiHandle != null) uiHandle.setBuildProgress(false, false, 0, "Firmware error: " + e.getMessage(), true);
-                });
+                rejectRow("firmware", "Firmware error: " + e.getMessage());
             } finally {
-                if (tmp != null) tmp.delete();
+                if (tmp != null && tmp.exists()) tmp.delete();
             }
         });
     }
@@ -301,38 +368,151 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
 
         File dir = resolveTreePath(treeUri);
         if (dir == null || !dir.isDirectory()) {
-            Toast.makeText(this, "Could not resolve folder path on shared storage.", Toast.LENGTH_LONG).show();
+            rejectRow(kind, "Could not resolve folder path on shared storage.");
             return;
         }
 
+        runOnUiThread(() -> {
+            if (uiHandle != null) uiHandle.setVerifying(true, "Verifying " + kind + " folder...");
+        });
+
         io.execute(() -> {
             if ("game".equals(kind)) {
-                selectedGameFolder = dir;
-                File found = findFirstGameFile(dir, true);
-                String summary = found != null
-                        ? found.getName() + " (" + dir.getName() + ")"
-                        : dir.getPath();
-                runOnUiThread(() -> {
-                    if (uiHandle != null) uiHandle.setGameFolder(dir.getPath(), summary);
-                });
+                validateAndApplyGameFolder(dir);
             } else if ("update".equals(kind)) {
-                selectedUpdateFolder = dir;
-                File found = findFirstGameFile(dir, false);
-                String summary = found != null
-                        ? found.getName()
-                        : "No NSP/XCI found in " + dir.getName();
-                runOnUiThread(() -> {
-                    if (uiHandle != null) uiHandle.setUpdateFolder(dir.getPath(), summary);
-                });
+                validateAndApplyUpdateFolder(dir);
             } else if ("dlc".equals(kind)) {
-                selectedDlcFolder = dir;
-                List<File> dlcs = findAllDlcFiles(dir);
-                String summary = dlcs.isEmpty()
-                        ? "No DLC files found in " + dir.getName()
-                        : dlcs.size() + " DLC file(s) in " + dir.getName();
-                runOnUiThread(() -> {
-                    if (uiHandle != null) uiHandle.setDlcFolder(dir.getPath(), summary, dlcs.size());
-                });
+                validateAndApplyDlcFolder(dir);
+            }
+        });
+    }
+
+    private void validateAndApplyGameFolder(File dir) {
+        boolean keysReady = ensureVerifiedKeysLoaded();
+        SetupValidator.ProfileSpec profile = activeProfileSpec();
+        SetupValidator.GameFolderResult res = SetupValidator.validateGameFolder(
+                dir,
+                keysReady,
+                profile,
+                f -> ImporterPort.get().probe(f.getPath()),
+                Pack::playableIdOf
+        );
+        if (!res.valid) {
+            selectedGameFolder = null;
+            selectedBaseInput = null;
+            selectedBaseTitleId = "";
+            selectedBaseAppId = "";
+            selectedBaseName = "";
+            selectedBaseIsNupOrDump = false;
+            selectedBaseIncludesUpdate = false;
+            rejectRow("game", res.error);
+            return;
+        }
+
+        selectedGameFolder = dir;
+        selectedBaseInput = res.baseInput;
+        selectedBaseTitleId = res.titleId;
+        selectedBaseAppId = res.appId;
+        selectedBaseName = res.name;
+        selectedBaseIsNupOrDump = res.isNupOrDump;
+        selectedBaseIncludesUpdate = res.includesSupportedUpdate;
+
+        runOnUiThread(() -> {
+            if (uiHandle != null) {
+                uiHandle.setGameFolder(dir.getPath(), res.summary, res.isNupOrDump, res.includesSupportedUpdate);
+                uiHandle.setBuildProgress(false, false, 0, "Verified Base Game: " + res.summary, false);
+            }
+        });
+
+        // Re-validate any previously picked Update or DLC folder against the newly selected Base Game.
+        if (selectedUpdateFolder != null) {
+            if (res.isNupOrDump) {
+                selectedUpdateFolder = null;
+                selectedUpdateFile = null;
+                rejectRow("update", "Cleared: separate Update folder is not used with a .nup or dump folder.");
+            } else {
+                validateAndApplyUpdateFolder(selectedUpdateFolder);
+            }
+        }
+        if (selectedDlcFolder != null) {
+            if (res.isNupOrDump) {
+                selectedDlcFolder = null;
+                selectedDlcFiles = new ArrayList<>();
+                rejectRow("dlc", "Cleared: separate DLC folder is not used with a .nup or dump folder.");
+            } else {
+                validateAndApplyDlcFolder(selectedDlcFolder);
+            }
+        }
+    }
+
+    private void validateAndApplyUpdateFolder(File dir) {
+        if (selectedBaseIsNupOrDump) {
+            selectedUpdateFolder = null;
+            selectedUpdateFile = null;
+            rejectRow("update", "Not needed when Base Game is a .nup or dump folder.");
+            return;
+        }
+        boolean keysReady = ensureVerifiedKeysLoaded();
+        SetupValidator.ProfileSpec profile = activeProfileSpec();
+        String expectedAppId = !selectedBaseAppId.isEmpty()
+                ? selectedBaseAppId
+                : (profile != null ? profile.titleId : "");
+        SetupValidator.UpdateFolderResult res = SetupValidator.validateUpdateFolder(
+                dir,
+                keysReady,
+                expectedAppId,
+                profile,
+                f -> ImporterPort.get().probe(f.getPath())
+        );
+        if (!res.valid) {
+            selectedUpdateFolder = null;
+            selectedUpdateFile = null;
+            rejectRow("update", res.error);
+            return;
+        }
+
+        selectedUpdateFolder = dir;
+        selectedUpdateFile = res.updateFile;
+        runOnUiThread(() -> {
+            if (uiHandle != null) {
+                uiHandle.setUpdateFolder(dir.getPath(), res.summary);
+                uiHandle.setBuildProgress(false, false, 0, "Verified Update: " + res.summary, false);
+            }
+        });
+    }
+
+    private void validateAndApplyDlcFolder(File dir) {
+        if (selectedBaseIsNupOrDump) {
+            selectedDlcFolder = null;
+            selectedDlcFiles = new ArrayList<>();
+            rejectRow("dlc", "Not needed when Base Game is a .nup or dump folder.");
+            return;
+        }
+        boolean keysReady = ensureVerifiedKeysLoaded();
+        SetupValidator.ProfileSpec profile = activeProfileSpec();
+        String expectedAppId = !selectedBaseAppId.isEmpty()
+                ? selectedBaseAppId
+                : (profile != null ? profile.titleId : "");
+        SetupValidator.DlcFolderResult res = SetupValidator.validateDlcFolder(
+                dir,
+                keysReady,
+                expectedAppId,
+                profile,
+                f -> ImporterPort.get().probe(f.getPath())
+        );
+        if (!res.valid) {
+            selectedDlcFolder = null;
+            selectedDlcFiles = new ArrayList<>();
+            rejectRow("dlc", res.error);
+            return;
+        }
+
+        selectedDlcFolder = dir;
+        selectedDlcFiles = new ArrayList<>(res.dlcFiles);
+        runOnUiThread(() -> {
+            if (uiHandle != null) {
+                uiHandle.setDlcFolder(dir.getPath(), res.summary, res.dlcFiles.size());
+                uiHandle.setBuildProgress(false, false, 0, "Verified DLC: " + res.summary, false);
             }
         });
     }
@@ -344,61 +524,94 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
             return;
         }
         File gameFolder = selectedGameFolder;
-        if (gameFolder == null || !gameFolder.exists()) {
-            Toast.makeText(this, "Select Game Folder first.", Toast.LENGTH_SHORT).show();
+        if (gameFolder == null || !gameFolder.isDirectory()) {
+            rejectRow("game", "Select a verified Game Folder first.");
             return;
         }
 
         building = true;
-        if (uiHandle != null) uiHandle.setBuildProgress(true, true, 0, "Inspecting selected folders...", false);
+        if (uiHandle != null) uiHandle.setBuildProgress(true, true, 0, "Re-verifying selected files...", false);
 
         final File updateFolder = selectedUpdateFolder;
         final File dlcFolder = selectedDlcFolder;
 
         io.execute(() -> {
             try {
-                File baseInput = findFirstGameFile(gameFolder, true);
-                if (baseInput == null) baseInput = gameFolder;
+                boolean keysReady = ensureVerifiedKeysLoaded();
+                SetupValidator.ProfileSpec profile = activeProfileSpec();
 
-                boolean isNup = baseInput.isFile() && baseInput.getName().toLowerCase(Locale.ROOT).endsWith(".nup");
-                boolean isDumpDir = baseInput.isDirectory();
-
-                if (!isNup && !isDumpDir && !ImporterPort.ensureKeys(this)) {
+                SetupValidator.GameFolderResult gameCheck = SetupValidator.validateGameFolder(
+                        gameFolder,
+                        keysReady,
+                        profile,
+                        f -> ImporterPort.get().probe(f.getPath()),
+                        Pack::playableIdOf
+                );
+                if (!gameCheck.valid) {
                     building = false;
-                    runOnUiThread(() -> {
-                        if (uiHandle != null) {
-                            uiHandle.setBuildProgress(false, false, 0, "Select prod.keys before building NSP/XCI files.", true);
-                        }
-                    });
+                    rejectRow("game", gameCheck.error);
                     return;
                 }
 
-                File updateInput = (!isNup && !isDumpDir && updateFolder != null)
-                        ? findFirstGameFile(updateFolder, false) : null;
-                List<File> dlcInputs = (!isNup && !isDumpDir && dlcFolder != null)
-                        ? findAllDlcFiles(dlcFolder) : new ArrayList<>();
+                boolean needSeparateUpdate = profile != null
+                        && profile.requiresUpdate
+                        && !gameCheck.isNupOrDump
+                        && !gameCheck.includesSupportedUpdate;
 
-                String titleId = null;
-                if (isNup || isDumpDir) {
-                    try {
-                        titleId = Pack.playableIdOf(baseInput);
-                    } catch (Exception ignored) {}
-                } else {
-                    String probed = ImporterPort.get().probe(baseInput.getPath());
-                    titleId = extractField(probed, "title_id");
+                File updateInput = null;
+                if (!gameCheck.isNupOrDump && updateFolder != null) {
+                    SetupValidator.UpdateFolderResult updCheck = SetupValidator.validateUpdateFolder(
+                            updateFolder,
+                            keysReady,
+                            gameCheck.appId,
+                            profile,
+                            f -> ImporterPort.get().probe(f.getPath())
+                    );
+                    if (!updCheck.valid) {
+                        building = false;
+                        rejectRow("update", updCheck.error);
+                        return;
+                    }
+                    updateInput = updCheck.updateFile;
+                } else if (needSeparateUpdate) {
+                    building = false;
+                    rejectRow("update", profile.name + " requires Update " + profile.versionsDescription() + ".");
+                    return;
                 }
 
-                if (titleId == null || titleId.isEmpty()) {
-                    throw new IOException("Could not detect Switch Title ID from " + baseInput.getName());
+                if (profile != null && profile.requiresFirmwareFonts && !PeanutsPrefs.hasFonts(this)) {
+                    building = false;
+                    rejectRow("firmware", profile.name + " requires Switch firmware shared fonts.");
+                    return;
                 }
-                titleId = titleId.toUpperCase(Locale.ROOT);
+
+                List<File> dlcInputs = new ArrayList<>();
+                if (!gameCheck.isNupOrDump && dlcFolder != null) {
+                    SetupValidator.DlcFolderResult dlcCheck = SetupValidator.validateDlcFolder(
+                            dlcFolder,
+                            keysReady,
+                            gameCheck.appId,
+                            profile,
+                            f -> ImporterPort.get().probe(f.getPath())
+                    );
+                    if (!dlcCheck.valid) {
+                        building = false;
+                        rejectRow("dlc", dlcCheck.error);
+                        return;
+                    }
+                    dlcInputs.addAll(dlcCheck.dlcFiles);
+                }
+
+                String titleId = gameCheck.titleId;
                 Profile prof = Profile.of(titleId);
-                String gameName = (prof != null && prof.name != null && !prof.name.isEmpty()) ? prof.name : titleId;
+                String gameName = (prof != null && prof.name != null && !prof.name.isEmpty())
+                        ? prof.name
+                        : (!gameCheck.name.isEmpty() ? gameCheck.name : titleId);
 
                 BuildRequest req = new BuildRequest();
                 req.titleId = titleId;
                 req.name = gameName;
-                req.base = baseInput;
+                req.base = gameCheck.baseInput;
                 req.update = updateInput;
                 req.dlcs = dlcInputs;
                 req.gameDir = gameFolder;
@@ -503,50 +716,93 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
 
     // ---- Helpers ----
 
-    private static File findFirstGameFile(File dir, boolean allowNup) {
-        File[] files = dir.listFiles();
-        if (files == null) return null;
-        Arrays.sort(files);
-        for (File f : files) {
-            if (!f.isFile()) continue;
-            String n = f.getName().toLowerCase(Locale.ROOT);
-            if (n.endsWith(".nsp") || n.endsWith(".nsz") || n.endsWith(".xci") || n.endsWith(".xcz")
-                    || (allowNup && n.endsWith(".nup"))) {
-                return f;
+    private boolean ensureVerifiedKeysLoaded() {
+        File k = PeanutsPrefs.keysFile(this);
+        if (!SetupValidator.isValidKeysFile(k)) return false;
+        return ImporterPort.ensureKeys(this);
+    }
+
+    private void rejectRow(String row, String message) {
+        runOnUiThread(() -> {
+            if (uiHandle != null) {
+                uiHandle.setRowError(row, message);
+                uiHandle.setBuildProgress(false, false, 0, message, true);
+                uiHandle.requestRefresh();
             }
-        }
-        return null;
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+        });
     }
 
-    private static List<File> findAllDlcFiles(File dir) {
-        List<File> out = new ArrayList<>();
-        File[] files = dir.listFiles();
-        if (files == null) return out;
-        Arrays.sort(files);
-        for (File f : files) {
-            if (BuildRequest.isDlcFile(f)) out.add(f);
+    private static final class UriMeta {
+        final String displayName;
+        final long size;
+        UriMeta(String displayName, long size) {
+            this.displayName = displayName;
+            this.size = size;
         }
-        return out;
     }
 
-    private static String extractField(String probed, String key) {
-        if (probed == null) return null;
-        for (String line : probed.split("\n")) {
-            int eq = line.indexOf('=');
-            if (eq > 0 && line.substring(0, eq).trim().equals(key)) {
-                return line.substring(eq + 1).trim();
+    private UriMeta queryUriMeta(Uri uri) {
+        String name = null;
+        long size = -1L;
+        try (Cursor c = getContentResolver().query(
+                uri,
+                new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE},
+                null,
+                null,
+                null
+        )) {
+            if (c != null && c.moveToFirst()) {
+                int ni = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                int si = c.getColumnIndex(OpenableColumns.SIZE);
+                if (ni >= 0 && !c.isNull(ni)) name = c.getString(ni);
+                if (si >= 0 && !c.isNull(si)) size = c.getLong(si);
             }
-        }
-        return null;
+        } catch (Exception ignored) {}
+        return new UriMeta(name, size);
     }
 
-    private void copyUriToFile(Uri uri, File dst) throws IOException {
+    private void copyUriToFileCapped(Uri uri, File dst, long maxBytes) throws IOException {
         try (InputStream in = getContentResolver().openInputStream(uri);
              FileOutputStream out = new FileOutputStream(dst)) {
-            if (in == null) throw new IOException("Cannot open URI");
+            if (in == null) throw new IOException("Cannot open selected file");
+            byte[] buf = new byte[65536];
+            long total = 0L;
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                total += n;
+                if (total > maxBytes) {
+                    throw new IOException("Selected file exceeds maximum allowed size.");
+                }
+                out.write(buf, 0, n);
+            }
+        } catch (IOException e) {
+            if (dst.exists()) dst.delete();
+            throw e;
+        }
+    }
+
+    private static void copyFileAtomically(File src, File dst) throws IOException {
+        File part = new File(dst.getParentFile(), dst.getName() + ".part");
+        try (InputStream in = new FileInputStream(src);
+             FileOutputStream out = new FileOutputStream(part)) {
             byte[] buf = new byte[65536];
             int n;
             while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            out.getFD().sync();
+        }
+        if (dst.exists() && !dst.delete()) {
+            // Fall through to renameTo overwrite attempt
+        }
+        if (!part.renameTo(dst)) {
+            try (InputStream in = new FileInputStream(part);
+                 FileOutputStream out = new FileOutputStream(dst)) {
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            } finally {
+                part.delete();
+            }
         }
     }
 
@@ -574,8 +830,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
         String frontendGame = raw.getStringExtra("frontend_game");
         if (frontendGame != null && !frontendGame.isEmpty()) {
             File dir = new File(frontendGame);
-            selectedGameFolder = dir;
-            if (uiHandle != null) uiHandle.setGameFolder(dir.getPath(), dir.getName());
+            io.execute(() -> validateAndApplyGameFolder(dir));
             return;
         }
         handleAdbIntent(raw);

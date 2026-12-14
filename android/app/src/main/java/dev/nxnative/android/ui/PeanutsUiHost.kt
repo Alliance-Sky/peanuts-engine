@@ -2,32 +2,45 @@ package dev.nxnative.android.ui
 
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import dev.nxnative.android.ui.screens.HostUiEvent
 import dev.nxnative.android.ui.screens.LauncherActions
 import dev.nxnative.android.ui.screens.PeanutsLauncherRoot
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 
 class PeanutsUiHandle internal constructor(
-    private val bumpRefresh: () -> Unit,
-    private val emitEvent: (HostUiEvent) -> Unit,
+    private val events: MutableSharedFlow<HostUiEvent>,
 ) {
-    private var seq = 0
-
     fun requestRefresh() {
-        bumpRefresh()
+        events.tryEmit(HostUiEvent(type = "refresh"))
     }
 
-    fun setGameFolder(path: String, summary: String) {
-        emitEvent(HostUiEvent(id = ++seq, type = "game_folder", str1 = path, str2 = summary))
+    fun setVerifying(verifying: Boolean, message: String) {
+        events.tryEmit(HostUiEvent(type = "verifying", str1 = message, flag1 = verifying))
+    }
+
+    fun setRowError(row: String, error: String) {
+        events.tryEmit(HostUiEvent(type = "row_error", str1 = row, str2 = error))
+    }
+
+    fun setGameFolder(path: String, summary: String, isNupOrDump: Boolean, includesUpdate: Boolean) {
+        events.tryEmit(
+            HostUiEvent(
+                type = "game_folder",
+                str1 = path,
+                str2 = summary,
+                flag1 = isNupOrDump,
+                flag2 = includesUpdate,
+            ),
+        )
     }
 
     fun setUpdateFolder(path: String, summary: String) {
-        emitEvent(HostUiEvent(id = ++seq, type = "update_folder", str1 = path, str2 = summary))
+        events.tryEmit(HostUiEvent(type = "update_folder", str1 = path, str2 = summary))
     }
 
     fun setDlcFolder(path: String, summary: String, count: Int) {
-        emitEvent(HostUiEvent(id = ++seq, type = "dlc_folder", str1 = path, str2 = summary, int1 = count))
+        events.tryEmit(HostUiEvent(type = "dlc_folder", str1 = path, str2 = summary, int1 = count))
     }
 
     fun setBuildProgress(
@@ -37,9 +50,8 @@ class PeanutsUiHandle internal constructor(
         statusText: String,
         isError: Boolean,
     ) {
-        emitEvent(
+        events.tryEmit(
             HostUiEvent(
-                id = ++seq,
                 type = "build_progress",
                 str1 = statusText,
                 str2 = if (isError) "error" else "",
@@ -54,19 +66,15 @@ class PeanutsUiHandle internal constructor(
 object PeanutsUiHost {
     @JvmStatic
     fun attach(activity: ComponentActivity, actions: LauncherActions): PeanutsUiHandle {
-        val refreshCounter = mutableIntStateOf(0)
-        val eventState = mutableStateOf(HostUiEvent())
+        val events = MutableSharedFlow<HostUiEvent>(extraBufferCapacity = 64)
+        val shared = events.asSharedFlow()
         activity.setContent {
             PeanutsLauncherRoot(
                 activity = activity,
                 actions = actions,
-                refreshSignal = refreshCounter.intValue,
-                hostEvent = eventState.value,
+                hostEvents = shared,
             )
         }
-        return PeanutsUiHandle(
-            bumpRefresh = { refreshCounter.intValue++ },
-            emitEvent = { eventState.value = it },
-        )
+        return PeanutsUiHandle(events)
     }
 }
