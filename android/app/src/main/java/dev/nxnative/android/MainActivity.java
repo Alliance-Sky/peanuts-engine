@@ -1274,7 +1274,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                     rejectRow("pack", "Could not prepare pack storage directory.");
                     return;
                 }
-                tmpZip = new File(parent, ".import_src_" + System.currentTimeMillis() + ".zip");
+                tmpZip = new File(getCacheDir(), "pack-import-" + System.currentTimeMillis() + ".zip");
                 try (java.io.InputStream in = getContentResolver().openInputStream(uri);
                      java.io.FileOutputStream out = new java.io.FileOutputStream(tmpZip)) {
                     if (in == null) {
@@ -1395,6 +1395,40 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
         if (free > 0L && free < need) {
             rejectRow("pack", "Not enough free storage to unpack this pack (need ~" + ((need + (1L << 20) - 1) >> 20) + " MB).");
             return;
+        }
+
+        // 2. If the picked folder is already our own pack folder, accept it directly after validation
+        if (source.isDirectory() && (SaveStore.inside(source, parent) || SaveStore.inside(parent, source))) {
+            try {
+                Pack existing = Pack.read(source);
+                if (!wantTitleId.equalsIgnoreCase(existing.titleId)) {
+                    rejectRow("pack", "Wrong game pack (" + existing.titleId + "). Expected " + wantTitleId + ".");
+                    return;
+                }
+                String libProb = Pack.libraryProblem(source, wantTitleId);
+                boolean playableOlder = libProb != null
+                        && (Pack.playableLibrary(source, wantTitleId) != null || Pack.legacyLibrary(source, wantTitleId) != null);
+                if (libProb != null && !playableOlder) {
+                    rejectRow("pack", "Incompatible shader library: " + libProb);
+                    return;
+                }
+                importedPackDir = source;
+                Folders.pickedPack(this, wantTitleId, source.getPath());
+                String packLabel = "Pack ready (v" + existing.version + ") · shaders included";
+                runOnUiThread(() -> {
+                    if (uiHandle != null) {
+                        uiHandle.setVerifying(false, "");
+                        uiHandle.setRowError("pack", "");
+                        uiHandle.setPackImported(source.getPath(), packLabel);
+                        uiHandle.setBuildProgress(false, false, 0, packLabel, false);
+                        uiHandle.requestRefresh();
+                    }
+                });
+                return;
+            } catch (IOException e) {
+                rejectRow("pack", e.getMessage() != null ? e.getMessage() : "Not a valid Peanuts pack folder.");
+                return;
+            }
         }
 
         // 2. Stage into .partial with zip-slip, module completeness, and shader checks

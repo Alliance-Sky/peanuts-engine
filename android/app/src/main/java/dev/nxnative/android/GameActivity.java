@@ -55,7 +55,7 @@ import java.util.Map;
  * nxhost_set_window) with the newest log lines and the on-screen controls (TouchControls) over it. Gamepad keys and axes, touches, the Activity lifecycle, audio focus and audio route changes go to the host through
  * Native (libnxlaunch.so → libnxhost.so's C interface); all of it reaches the host instance of this process. Leaving ends the process: the host starts once per process.
  */
-public final class GameActivity extends Activity implements SurfaceHolder.Callback, InputManager.InputDeviceListener {
+public final class GameActivity extends androidx.activity.ComponentActivity implements SurfaceHolder.Callback, InputManager.InputDeviceListener, InGameHostActions {
     private static final int KEEP_LOGS = 10;
     private static volatile GameActivity activeInstance;   // the game's screen, for oe::ExecuteProgram (executeProgram)
     private static final java.util.concurrent.atomic.AtomicInteger execSeq = new java.util.concurrent.atomic.AtomicInteger();
@@ -63,6 +63,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private TextView overlay;
     private TextView tag, fps;   // the build tag (top left) and the frame rate with the other items (top right, Overlay) as views over the game, shown only while the host's present does not draw them (fpsTick)
     private Overlay stats;
+    private SurfaceView gameSurface;
+    private dev.nxnative.android.ui.ingame.InGameDrawerHandle inGameDrawer;
+    private volatile boolean audioMuted = false;
     private final dev.peanuts.display.RunningDisplayMode runningDisplayMode = new dev.peanuts.display.RunningDisplayMode();   // PEANUTS: running-cap platform mitigation
     private Overlay.Block tagBlock, fpsBlock;   // the build tag and the items as pixels for the host's present (fpsTick)
     private String fpsShown;   // the text the top-right view has (Overlay.key): set again only when it changes
@@ -117,6 +120,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         FrameLayout root = new FrameLayout(this);
         rootView = root;
         SurfaceView surface = new SurfaceView(this);
+        this.gameSurface = surface;
         surface.getHolder().addCallback(this);
         root.addView(surface);
         // The log's last lines (tail()): bottom left, one block only as high as its text, so it stays clear of the build tag in the corner above
@@ -168,6 +172,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             sidePanel = new InGameSidePanel(this);
             sidePanel.attach(root);
         }
+        inGameDrawer = dev.nxnative.android.ui.ingame.InGameDrawerHost.attach(
+                this, root, this, () -> {
+                    if (inGameDrawer != null && inGameDrawer.isOpen()) releaseGameInput();
+                });
         panelHint(root);
         dev.peanuts.build.ShaderCapture.cover(this, root);   // PEANUTS: internal shader preparation stays behind a progress screen
         root.setOnApplyWindowInsetsListener((v, in) -> { insetOverlay(in); return in; });   // again whenever the insets change (a turn, a fold)
@@ -1767,7 +1775,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         pinStart();   // PEANUTS: the thread placement loop ended at the stop (pinTick)
         // Another app took the audio focus for good while the game was away (AudioFocus): no gain would come, and the game stayed silent. Asked for again here
         if (audio != null && focus != null && focusState.askAgain()) {
-            if (requestFocus()) { Native.note("audio focus asked for again on the return: granted"); Native.audioInterrupt(false); }
+            if (requestFocus()) { Native.note("audio focus asked for again on the return: granted"); if (!audioMuted) Native.audioInterrupt(false); }
             else Native.note("audio focus asked for again on the return: refused");
         }
         // PEANUTS: Play with other apps' sound (no focus): the sound on the return follows the audio mode as it is now, only a call still going on keeps it interrupted
@@ -1890,6 +1898,28 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         // through it and the game gets no pad keys. A key the panel took a press of stays the panel's until it comes up
         int k = e.getKeyCode();
         boolean down = e.getAction() == KeyEvent.ACTION_DOWN, up = e.getAction() == KeyEvent.ACTION_UP;
+        if (inGameDrawer != null && gamepad(e.getSource()) && (down || up)) {
+            int cr = combo.key(k, down, e.getRepeatCount(), android.os.SystemClock.uptimeMillis());
+            if (cr == PadPanel.TOGGLE) {
+                inGameDrawer.toggle();
+                return true;
+            }
+            if (cr == PadPanel.EAT) return true;
+            if (down && (k == KeyEvent.KEYCODE_BUTTON_SELECT || k == KeyEvent.KEYCODE_BUTTON_START)) {
+                ui.postDelayed(() -> {
+                    if (inGameDrawer != null && combo != null && combo.fire(android.os.SystemClock.uptimeMillis())) {
+                        inGameDrawer.toggle();
+                    }
+                }, PadPanel.HOLD_MS + 20L);
+            }
+            if (inGameDrawer.isOpen()) {
+                if (up && (k == KeyEvent.KEYCODE_BUTTON_B || k == KeyEvent.KEYCODE_BACK)) {
+                    inGameDrawer.close();
+                    return true;
+                }
+                return super.dispatchKeyEvent(e);
+            }
+        }
         if (sidePanel != null && gamepad(e.getSource()) && (down || up)) {
             int cr = combo.key(k, down, e.getRepeatCount(), e.getEventTime());
             ui.removeCallbacks(comboTick);
@@ -1937,6 +1967,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     @Override public boolean onGenericMotionEvent(MotionEvent e) {
         if (dev.peanuts.build.ShaderCapture.active(this)) return true;   // PEANUTS: no gameplay input during preparation
+        if (inGameDrawer != null && inGameDrawer.isOpen()) return super.onGenericMotionEvent(e);
         if (!input || paused || (e.getSource() & InputDevice.SOURCE_JOYSTICK) != InputDevice.SOURCE_JOYSTICK || e.getAction() != MotionEvent.ACTION_MOVE || e.getDevice() == null)
             return super.onGenericMotionEvent(e);
         int[] have = axesOf(e.getDevice(), e.getSource());
@@ -1988,4 +2019,149 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     void touchPlays(boolean on) { controls.setTouchPlays(on); }
     /** A TV or monitor: the game is on one, or one is connected (the controllers are the players there, PadOrder.tv) */
     private boolean onTv() { return dev.peanuts.Screens.onTv(this) || dev.peanuts.Screens.tvConnected(this); }
+
+    // ---- InGameHostActions (Live-Only Compose In-Game Drawer) ----
+
+    @Override
+    public String getTitleId() {
+        return titleId();
+    }
+
+    @Override
+    public String getGameName() {
+        String n = getIntent().getStringExtra("name");
+        return n != null ? n : titleId();
+    }
+
+    @Override
+    public boolean isPausedNow() {
+        return paused;
+    }
+
+    @Override
+    public boolean isAudioMutedNow() {
+        return audioMuted;
+    }
+
+    @Override
+    public boolean isLiveCtlSupported() {
+        return live();
+    }
+
+    @Override
+    public void togglePauseLive() {
+        if (paused) unpause(); else pause();
+    }
+
+    @Override
+    public void setAudioMutedLive(boolean muted) {
+        audioMuted = muted;
+        try {
+            Native.audioInterrupt(muted);
+        } catch (UnsatisfiedLinkError ignored) {}
+    }
+
+    @Override
+    public void takeScreenshotLive() {
+        if (gameSurface == null || controls == null) return;
+        String name = "Capture " + titleId() + " "
+                + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date());
+        GameCapture.take(this, gameSurface, controls.pictureRect(), name);
+    }
+
+    @Override
+    public void exitGameLive() {
+        if (inGameDrawer != null) inGameDrawer.close();
+        end();
+    }
+
+    @Override
+    public void setPictureLive(boolean stretch, int sizePct) {
+        picture(stretch, sizePct);
+    }
+
+    @Override
+    public void applyOrientationLive() {
+        fitOrientation();
+    }
+
+    @Override
+    public void applyLiveLogVisibility(boolean on) {
+        if (overlay != null) {
+            overlay.setVisibility(on ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    @Override
+    public void setRumbleLive(boolean on) {
+        rumble(on);
+    }
+
+    @Override
+    public void setTouchModeLive(int mode) {
+        if (controls != null) controls.setMode(mode);
+    }
+
+    @Override
+    public void reloadTouchControlsLive() {
+        if (controls != null) controls.reload();
+    }
+
+    @Override
+    public void startEditTouchLayoutLive() {
+        if (controls != null) controls.startEditLayout();
+    }
+
+    @Override
+    public List<LivePadInfo> getConnectedGamepadsLive() {
+        List<LivePadInfo> out = new ArrayList<>();
+        for (PadOrder.Pad p : gamepads()) {
+            out.add(new LivePadInfo(p.id, p.key, p.name));
+        }
+        return out;
+    }
+
+    @Override
+    public String getPlayerOneKeyLive() {
+        return Prefs.padFirst(this);
+    }
+
+    @Override
+    public void choosePlayerOneLive(String key) {
+        choosePlayerOne(key);
+    }
+
+    @Override
+    public List<LiveCheatItem> getLiveCheatsList() {
+        List<LiveCheatItem> out = new ArrayList<>();
+        java.util.Set<String> onSet = Prefs.cheatsOn(this, titleId());
+        for (Cheats.Entry e : cheats()) {
+            out.add(new LiveCheatItem(
+                    e.key,
+                    e.name,
+                    e.section != null ? e.section : "",
+                    e.master,
+                    e.label,
+                    e.master || onSet.contains(e.key)
+            ));
+        }
+        return out;
+    }
+
+    @Override
+    public File getLiveRunSaveDir() {
+        return runSave();
+    }
+
+    @Override
+    public String getLiveGameDir() {
+        String g = getIntent().getStringExtra("game");
+        return g != null ? g : "";
+    }
+
+    @Override
+    public void closeDrawer() {
+        if (inGameDrawer != null) inGameDrawer.close();
+    }
+
 }
