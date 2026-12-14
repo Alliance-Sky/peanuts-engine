@@ -1,0 +1,153 @@
+package dev.nxnative.android
+
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+
+enum class GameReadinessStatus {
+    READY,
+    NEEDS_PACK,
+    MISSING_FILES,
+}
+
+data class GameEntry(
+    val titleId: String,
+    val name: String,
+    val gameDir: String,
+    val packDir: String,
+    val lastUsedMs: Long,
+    val status: GameReadinessStatus,
+)
+
+data class DriverEntry(
+    val folderName: String,
+    val name: String,
+    val version: String,
+    val vendor: String,
+    val label: String,
+)
+
+data class UserProfileEntry(
+    val uid: String,
+    val name: String,
+    val isDefault: Boolean,
+)
+
+data class GlobalSettingsSnapshot(
+    val windowResolution: String,
+    val availableWindows: List<String>,
+    val overlayEnabled: Boolean,
+    val rumbleDefault: Boolean,
+    val pinThreadsDefault: Boolean,
+    val rotationAuto: Boolean,
+    val lsfgSupported: Boolean,
+    val selectedDriverFolder: String?,
+    val installedDrivers: List<DriverEntry>,
+    val users: List<UserProfileEntry>,
+    val buildTag: String,
+)
+
+/**
+ * Package-private bridge inside dev.nxnative.android.
+ * Exposes all existing Java backend singletons to the Compose UI strictly via Dispatchers.IO
+ * so no disk I/O or MODE_MULTI_PROCESS SharedPreferences.commit() ever runs on the main thread.
+ */
+object EngineBridge {
+
+    suspend fun loadLibrary(context: Context): List<GameEntry> = withContext(Dispatchers.IO) {
+        val appCtx = context.applicationContext
+        Game.load(appCtx).map { g ->
+            val gameExists = g.gameDir.isNotBlank() && File(g.gameDir).exists()
+            val packExists = g.packDir.isNotBlank() && File(g.packDir).isDirectory
+            val status = when {
+                !gameExists -> GameReadinessStatus.MISSING_FILES
+                !packExists -> GameReadinessStatus.NEEDS_PACK
+                else -> GameReadinessStatus.READY
+            }
+            GameEntry(
+                titleId = g.titleId,
+                name = g.name,
+                gameDir = g.gameDir,
+                packDir = g.packDir,
+                lastUsedMs = g.used,
+                status = status,
+            )
+        }
+    }
+
+    suspend fun loadGlobalSettings(context: Context): GlobalSettingsSnapshot = withContext(Dispatchers.IO) {
+        val appCtx = context.applicationContext
+        val selectedDriver = GpuDriver.selected(appCtx)?.dir?.name
+        val drivers = GpuDriver.installed(appCtx).map { info ->
+            DriverEntry(
+                folderName = info.dir.name,
+                name = info.name,
+                version = info.version,
+                vendor = info.vendor,
+                label = info.label(),
+            )
+        }
+        val defaultUid = Users.defaultUid(appCtx)
+        val users = Users.list(appCtx).map { u ->
+            UserProfileEntry(
+                uid = u.uid,
+                name = u.name,
+                isDefault = u.uid == defaultUid,
+            )
+        }
+        val tag = BuildConfig.NX_PEANUTS_ID.ifBlank {
+            "${BuildConfig.NX_BRANCH}@${BuildConfig.NX_COMMIT}${BuildConfig.NX_DIRTY}"
+        }
+        GlobalSettingsSnapshot(
+            windowResolution = Prefs.window(appCtx),
+            availableWindows = Prefs.WINDOWS.toList(),
+            overlayEnabled = Prefs.overlay(appCtx),
+            rumbleDefault = Prefs.rumble(appCtx),
+            pinThreadsDefault = Prefs.pinThreads(appCtx),
+            rotationAuto = Prefs.rotationAuto(appCtx),
+            lsfgSupported = BuildConfig.NX_LSFG,
+            selectedDriverFolder = selectedDriver,
+            installedDrivers = drivers,
+            users = users,
+            buildTag = tag,
+        )
+    }
+
+    suspend fun setWindowResolution(context: Context, value: String) = withContext(Dispatchers.IO) {
+        Prefs.window(context.applicationContext, value)
+    }
+
+    suspend fun setOverlayEnabled(context: Context, enabled: Boolean) = withContext(Dispatchers.IO) {
+        Prefs.overlay(context.applicationContext, enabled)
+    }
+
+    suspend fun setRumbleDefault(context: Context, enabled: Boolean) = withContext(Dispatchers.IO) {
+        Prefs.rumbleDefault(context.applicationContext, enabled)
+    }
+
+    suspend fun setPinThreadsDefault(context: Context, enabled: Boolean) = withContext(Dispatchers.IO) {
+        Prefs.pinThreadsDefault(context.applicationContext, enabled)
+    }
+
+    suspend fun setRotationAuto(context: Context, auto: Boolean) = withContext(Dispatchers.IO) {
+        Prefs.rotationAuto(context.applicationContext, auto)
+    }
+
+    suspend fun selectDriver(context: Context, folderName: String?) = withContext(Dispatchers.IO) {
+        val appCtx = context.applicationContext
+        val match = if (folderName.isNullOrBlank()) {
+            null
+        } else {
+            GpuDriver.installed(appCtx).firstOrNull { it.dir.name == folderName }
+        }
+        GpuDriver.select(appCtx, match)
+    }
+
+    suspend fun commitTouchOverlayPrefs(context: Context, opacityPct: Int, scalePct: Int) = withContext(Dispatchers.IO) {
+        Prefs.open(context.applicationContext, "touch_controls").edit()
+            .putInt("opacity", opacityPct.coerceIn(10, 100))
+            .putInt("scale", scalePct.coerceIn(60, 150))
+            .commit()
+    }
+}
