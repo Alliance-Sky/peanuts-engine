@@ -116,6 +116,10 @@ interface LauncherActions {
     fun onStopBuild()
     fun onPlayGame(titleId: String, name: String, gameDir: String, packDir: String)
     fun onInstallDriverZip()
+    fun onImportSaveZip()
+    fun onImportAmiiboFile()
+    fun onImportCheatsFile()
+    fun onImportModZip()
     fun onImportPackZip()
     fun onImportPackFolder()
     fun onPickLsfgDll()
@@ -253,16 +257,66 @@ fun LauncherRoot(
                                 contentPadding = innerPadding,
                                 onBack = { settingsRoute = SettingsRoute.GRAPHICS },
                             )
-                            SettingsRoute.SETUP_FILES -> SetupFilesShortcutScreen(
+                            SettingsRoute.CONTROLS -> ControlsSettingsScreen(
+                                titleId = activeTitleId,
+                                refreshTick = graphicsRefreshTick,
+                                contentPadding = innerPadding,
+                                onBack = { settingsRoute = SettingsRoute.HUB },
+                                onOpenTouchControls = { settingsRoute = SettingsRoute.CONTROLS_TOUCH },
+                                onOpenPhysicalControllers = { settingsRoute = SettingsRoute.CONTROLS_PAD },
+                            )
+                            SettingsRoute.CONTROLS_TOUCH -> TouchControlsSettingsScreen(
+                                titleId = activeTitleId,
+                                refreshTick = graphicsRefreshTick,
+                                contentPadding = innerPadding,
+                                onBack = { settingsRoute = SettingsRoute.CONTROLS },
+                            )
+                            SettingsRoute.CONTROLS_PAD -> PhysicalControllersSettingsScreen(
+                                titleId = activeTitleId,
+                                refreshTick = graphicsRefreshTick,
+                                contentPadding = innerPadding,
+                                onBack = { settingsRoute = SettingsRoute.CONTROLS },
+                            )
+                            SettingsRoute.SYSTEM_AUDIO -> SystemSettingsScreen(
+                                titleId = activeTitleId,
+                                refreshTick = graphicsRefreshTick,
+                                contentPadding = innerPadding,
+                                onBack = { settingsRoute = SettingsRoute.HUB },
+                            )
+                            SettingsRoute.MODS -> ModsSettingsScreen(
+                                titleId = activeTitleId,
+                                refreshTick = graphicsRefreshTick,
+                                contentPadding = innerPadding,
+                                onBack = { settingsRoute = SettingsRoute.HUB },
+                                onImportModZip = actions::onImportModZip,
+                            )
+                            SettingsRoute.CHEATS -> CheatsSettingsScreen(
+                                titleId = activeTitleId,
+                                refreshTick = graphicsRefreshTick,
+                                contentPadding = innerPadding,
+                                onBack = { settingsRoute = SettingsRoute.HUB },
+                                onImportCheatsFile = actions::onImportCheatsFile,
+                            )
+                            SettingsRoute.AMIIBO -> AmiiboSettingsScreen(
+                                titleId = activeTitleId,
+                                refreshTick = graphicsRefreshTick,
+                                contentPadding = innerPadding,
+                                onBack = { settingsRoute = SettingsRoute.HUB },
+                                onImportAmiiboFile = actions::onImportAmiiboFile,
+                            )
+                            SettingsRoute.USERS_SAVES -> UsersSavesSettingsScreen(
+                                titleId = activeTitleId,
+                                refreshTick = graphicsRefreshTick,
+                                contentPadding = innerPadding,
+                                onBack = { settingsRoute = SettingsRoute.HUB },
+                                onImportSaveZip = actions::onImportSaveZip,
+                            )
+                            SettingsRoute.SETUP_FILES -> GameSetupFilesSettingsScreen(
+                                titleId = activeTitleId,
+                                refreshTick = graphicsRefreshTick,
                                 contentPadding = innerPadding,
                                 onBack = { settingsRoute = SettingsRoute.HUB },
                                 onOpenSetup = { viewModel.openSetupFromSettings() },
-                            )
-                            else -> SettingsCategoryPlaceholderScreen(
-                                title = settingsRoute.title,
-                                subtitle = "Verified and queued for the next Settings update.",
-                                contentPadding = innerPadding,
-                                onBack = { settingsRoute = SettingsRoute.HUB },
                             )
                         }
                     }

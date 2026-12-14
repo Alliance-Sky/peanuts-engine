@@ -138,6 +138,67 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
             }
     );
 
+    private final ActivityResultLauncher<String[]> pickModZip = registerForActivityResult(
+            new ActivityResultContracts.OpenDocument(),
+            uri -> {
+                if (uri == null) return;
+                String tid = activeTitleIdForSettings();
+                String name = queryDisplayName(uri);
+                io.execute(() -> {
+                    String err = SettingsBridge.importModZipBlocking(this, tid, uri, name);
+                    runOnUiThread(() -> {
+                        android.widget.Toast.makeText(this, err == null ? "Mod imported" : err, android.widget.Toast.LENGTH_LONG).show();
+                        if (uiHandle != null) uiHandle.requestRefresh();
+                    });
+                });
+            }
+    );
+
+    private final ActivityResultLauncher<String[]> pickCheatsFile = registerForActivityResult(
+            new ActivityResultContracts.OpenDocument(),
+            uri -> {
+                if (uri == null) return;
+                String tid = activeTitleIdForSettings();
+                String name = queryDisplayName(uri);
+                io.execute(() -> {
+                    String err = SettingsBridge.importCheatsUriBlocking(this, tid, uri, name);
+                    runOnUiThread(() -> {
+                        android.widget.Toast.makeText(this, err == null ? "Cheats imported" : err, android.widget.Toast.LENGTH_LONG).show();
+                        if (uiHandle != null) uiHandle.requestRefresh();
+                    });
+                });
+            }
+    );
+
+    private final ActivityResultLauncher<String[]> pickAmiiboFile = registerForActivityResult(
+            new ActivityResultContracts.OpenDocument(),
+            uri -> {
+                if (uri == null) return;
+                io.execute(() -> {
+                    String msg = SettingsBridge.importAmiiboUriBlocking(this, uri);
+                    runOnUiThread(() -> {
+                        android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show();
+                        if (uiHandle != null) uiHandle.requestRefresh();
+                    });
+                });
+            }
+    );
+
+    private final ActivityResultLauncher<String[]> pickSaveZip = registerForActivityResult(
+            new ActivityResultContracts.OpenDocument(),
+            uri -> {
+                if (uri == null) return;
+                String tid = activeTitleIdForSettings();
+                io.execute(() -> {
+                    String err = SettingsBridge.importSaveZipBlocking(this, tid, uri);
+                    runOnUiThread(() -> {
+                        android.widget.Toast.makeText(this, err == null ? "Save imported" : err, android.widget.Toast.LENGTH_LONG).show();
+                        if (uiHandle != null) uiHandle.requestRefresh();
+                    });
+                });
+            }
+    );
+
     private final ActivityResultLauncher<String[]> pickDriverZip = registerForActivityResult(
             new ActivityResultContracts.OpenDocument(),
             uri -> {
@@ -327,6 +388,26 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
             return;
         }
         pickPackFolder.launch(null);
+    }
+
+    @Override
+    public void onImportModZip() {
+        pickModZip.launch(new String[]{"application/zip", "application/x-zip-compressed", "*/*"});
+    }
+
+    @Override
+    public void onImportCheatsFile() {
+        pickCheatsFile.launch(new String[]{"text/plain", "application/zip", "*/*"});
+    }
+
+    @Override
+    public void onImportAmiiboFile() {
+        pickAmiiboFile.launch(new String[]{"application/octet-stream", "application/zip", "*/*"});
+    }
+
+    @Override
+    public void onImportSaveZip() {
+        pickSaveZip.launch(new String[]{"application/zip", "application/x-zip-compressed", "*/*"});
     }
 
     @Override
@@ -1377,6 +1458,34 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
         } finally {
             if (part != null && part.exists()) SaveStore.deleteTree(part);
         }
+    }
+
+
+    private String activeTitleIdForSettings() {
+        SetupValidator.ProfileSpec profile = activeProfileSpec();
+        if (profile != null && profile.titleId != null && !profile.titleId.isEmpty()) {
+            return profile.titleId.toUpperCase(Locale.ROOT);
+        }
+        if (selectedBaseTitleId != null && !selectedBaseTitleId.isEmpty()) {
+            return selectedBaseTitleId.toUpperCase(Locale.ROOT);
+        }
+        List<Game> games = Game.load(this);
+        if (!games.isEmpty() && games.get(0).titleId != null) {
+            return games.get(0).titleId.toUpperCase(Locale.ROOT);
+        }
+        return "";
+    }
+
+    private String queryDisplayName(Uri uri) {
+        try (android.database.Cursor c = getContentResolver().query(
+                uri,
+                new String[]{android.provider.OpenableColumns.DISPLAY_NAME},
+                null, null, null
+        )) {
+            if (c != null && c.moveToFirst()) return c.getString(0);
+        } catch (RuntimeException ignored) {}
+        String last = uri.getLastPathSegment();
+        return last != null ? last : "file";
     }
 
 }

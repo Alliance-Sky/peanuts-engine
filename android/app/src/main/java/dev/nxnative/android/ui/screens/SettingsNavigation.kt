@@ -4,8 +4,10 @@ enum class SettingsRoute(val title: String) {
     HUB("Settings"),
     GRAPHICS("Graphics"),
     GRAPHICS_DRIVER("GPU Driver"),
-    GRAPHICS_OVERLAY("Performance Overlay"),
+    GRAPHICS_OVERLAY("Performance Overlay (HUD)"),
     CONTROLS("Controls"),
+    CONTROLS_TOUCH("On-Screen Touch Controls"),
+    CONTROLS_PAD("Physical Controllers"),
     SYSTEM_AUDIO("System & Audio"),
     MODS("Mods"),
     CHEATS("Cheats"),
@@ -16,6 +18,7 @@ enum class SettingsRoute(val title: String) {
     fun parent(): SettingsRoute? = when (this) {
         HUB -> null
         GRAPHICS_DRIVER, GRAPHICS_OVERLAY -> GRAPHICS
-        GRAPHICS, CONTROLS, SYSTEM_AUDIO, MODS, CHEATS, AMIIBO, USERS_SAVES, SETUP_FILES -> HUB
+        CONTROLS_TOUCH, CONTROLS_PAD -> CONTROLS
+        else -> HUB
     }
 }
