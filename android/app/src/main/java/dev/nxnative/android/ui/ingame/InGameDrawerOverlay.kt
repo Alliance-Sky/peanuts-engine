@@ -79,6 +79,7 @@ import dev.nxnative.android.InGameBridge
 import dev.nxnative.android.InGameHostActions
 import dev.nxnative.android.InGameSnapshot
 import dev.nxnative.android.ui.theme.LocalPeanutsTheme
+import dev.nxnative.android.ui.config.UiConfigLoader
 import dev.nxnative.android.ui.theme.PeanutsTheme
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -97,9 +98,10 @@ fun InGameDrawerOverlay(
     refreshTick: Int,
     actions: InGameHostActions,
 ) {
-    PeanutsTheme {
+    val context = LocalContext.current
+    val uiConfig = remember(context) { UiConfigLoader.load(context) }
+    PeanutsTheme(config = uiConfig) {
         val tokens = LocalPeanutsTheme.current
-        val context = LocalContext.current
         val scope = rememberCoroutineScope()
 
         var tab by remember { mutableStateOf(DrawerTab.PERF) }
