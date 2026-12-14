@@ -16,7 +16,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -151,6 +156,7 @@ fun PeanutsLauncherRoot(
 
         Scaffold(
             containerColor = tokens.colors.canvas,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
             bottomBar = {
                 if (posture.navChrome == NavChrome.BOTTOM_BAR) {
                     NavigationBar(containerColor = tokens.colors.surface) {
@@ -184,9 +190,10 @@ fun PeanutsLauncherRoot(
                 if (posture.navChrome != NavChrome.BOTTOM_BAR) {
                     NavigationRail(
                         containerColor = tokens.colors.surface,
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .padding(top = innerPadding.calculateTopPadding()),
+                        windowInsets = WindowInsets.safeDrawing.only(
+                            WindowInsetsSides.Vertical + WindowInsetsSides.Start,
+                        ),
+                        modifier = Modifier.fillMaxHeight(),
                     ) {
                         Spacer(Modifier.height(8.dp))
                         NavigationRailItem(
@@ -268,12 +275,25 @@ private fun LibraryWorkspace(
     val tokens = LocalPeanutsTheme.current
     val cfg = LocalUiConfig.current
 
+    val topBarInsets = if (posture.navChrome == NavChrome.BOTTOM_BAR) {
+        WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+    } else {
+        WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .consumeWindowInsets(contentPadding),
+            .windowInsetsPadding(
+                if (posture.navChrome == NavChrome.BOTTOM_BAR) {
+                    WindowInsets(0, 0, 0, 0)
+                } else {
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.End)
+                },
+            ),
     ) {
         TopAppBar(
+            windowInsets = topBarInsets,
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = tokens.colors.canvas,
                 titleContentColor = tokens.colors.textPrimary,
@@ -487,6 +507,7 @@ private fun LibraryGridPane(
             onValueChange = onSearchChange,
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = if (posture.isDualPaneRecommended) 0.dp else 16.dp)
                 .padding(bottom = 12.dp),
             singleLine = true,
             placeholder = { Text("Search games or Title ID") },
@@ -787,12 +808,25 @@ private fun SettingsWorkspace(
     val cfg = LocalUiConfig.current
     val settings = state.settings
 
+    val topBarInsets = if (posture.navChrome == NavChrome.BOTTOM_BAR) {
+        WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+    } else {
+        WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.End)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .consumeWindowInsets(contentPadding),
+            .windowInsetsPadding(
+                if (posture.navChrome == NavChrome.BOTTOM_BAR) {
+                    WindowInsets(0, 0, 0, 0)
+                } else {
+                    WindowInsets.safeDrawing.only(WindowInsetsSides.End)
+                },
+            ),
     ) {
         TopAppBar(
+            windowInsets = topBarInsets,
             colors = TopAppBarDefaults.topAppBarColors(
                 containerColor = tokens.colors.canvas,
                 titleContentColor = tokens.colors.textPrimary,

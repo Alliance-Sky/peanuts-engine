@@ -12,7 +12,9 @@ import android.util.Log;
 import android.widget.Toast;
 
 import androidx.activity.ComponentActivity;
+import android.graphics.Color;
 import androidx.activity.EdgeToEdge;
+import androidx.activity.SystemBarStyle;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 
@@ -70,7 +72,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        EdgeToEdge.enable(this);
+        EdgeToEdge.enable(this, SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT));
         super.onCreate(savedInstanceState);
 
         uiHandle = PeanutsUiHost.attach(this, this);
