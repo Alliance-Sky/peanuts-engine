@@ -397,9 +397,6 @@ private fun SingleGameFlowWorkspace(
                         Icon(Icons.Filled.Settings, contentDescription = "Settings")
                     }
                 }
-                IconButton(onClick = onRefresh) {
-                    Icon(Icons.Filled.Refresh, contentDescription = "Refresh")
-                }
             },
         )
 

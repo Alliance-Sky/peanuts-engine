@@ -3,7 +3,7 @@
   "mode": "SINGLE_GAME",
   "targetTitleId": "",
   "brand": {
-    "appName": "Peanuts Native",
+    "appName": "Peanuts Engine",
     "subtitle": "Native Switch Runtime",
     "showBuildTag": true
   },

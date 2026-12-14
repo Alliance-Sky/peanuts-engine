@@ -22,7 +22,7 @@ enum class CornerStyle {
 }
 
 data class BrandConfig(
-    val appName: String = "Peanuts Native",
+    val appName: String = "Peanuts Engine",
     val subtitle: String = "Native Switch Runtime",
     val showBuildTag: Boolean = true,
 )
@@ -113,7 +113,7 @@ object UiConfigLoader {
             mode = parseEnum(root.optString("mode", "MULTI_GAME"), UiMode.MULTI_GAME),
             targetTitleId = root.optString("targetTitleId", "").trim().uppercase(),
             brand = BrandConfig(
-                appName = brandObj?.optString("appName", "Peanuts Native")?.ifBlank { "Peanuts Native" } ?: "Peanuts Native",
+                appName = brandObj?.optString("appName", "Peanuts Engine")?.ifBlank { "Peanuts Engine" } ?: "Peanuts Engine",
                 subtitle = brandObj?.optString("subtitle", "Native Switch Runtime") ?: "Native Switch Runtime",
                 showBuildTag = brandObj?.optBoolean("showBuildTag", true) ?: true,
             ),
