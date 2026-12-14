@@ -142,7 +142,7 @@ final class Overlay {
                     if (c > 15f && c < 130f && (Float.isNaN(hottest) || c > hottest)) hottest = c;
                 }
             }
-        } catch (IOException | SecurityException | RuntimeException ignored) {}
+        } catch (IOException | RuntimeException ignored) {}
         socTempC = hottest;
     }
 
