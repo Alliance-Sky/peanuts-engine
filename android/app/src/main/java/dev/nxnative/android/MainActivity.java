@@ -27,6 +27,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -479,10 +480,17 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
         selectedBaseIsNupOrDump = res.isNupOrDump;
         selectedBaseIncludesUpdate = res.includesSupportedUpdate;
 
+        EngineBridge.ensureGameIcon(this, res.titleId, res.baseInput != null ? res.baseInput.getPath() : dir.getPath());
+        File existingReadyPack = findReusableReadyPack(dir, res.baseInput, res.titleId);
+        final String folderSummary = existingReadyPack != null
+                ? res.summary + " • Existing build found (no rebuild needed)"
+                : res.summary;
+        final boolean hasReadyPack = existingReadyPack != null;
+
         runOnUiThread(() -> {
             if (uiHandle != null) {
-                uiHandle.setGameFolder(dir.getPath(), res.summary, res.isNupOrDump, res.includesSupportedUpdate);
-                uiHandle.setBuildProgress(false, false, 0, "Verified Base Game: " + res.summary, false);
+                uiHandle.setGameFolder(dir.getPath(), folderSummary, res.isNupOrDump || hasReadyPack, res.includesSupportedUpdate || hasReadyPack);
+                uiHandle.setBuildProgress(false, false, 0, "Verified Base Game: " + folderSummary, false);
             }
         });
 
@@ -615,7 +623,9 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                     return;
                 }
 
-                boolean needSeparateUpdate = profile != null
+                File precheckReadyPack = findReusableReadyPack(gameFolder, gameCheck.baseInput, gameCheck.titleId);
+                boolean needSeparateUpdate = precheckReadyPack == null
+                        && profile != null
                         && profile.requiresUpdate
                         && !gameCheck.isNupOrDump
                         && !gameCheck.includesSupportedUpdate;
@@ -670,6 +680,32 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                         ? prof.name
                         : (!gameCheck.name.isEmpty() ? gameCheck.name : titleId);
 
+                File gameInputForPack = gameCheck.baseInput != null ? gameCheck.baseInput : gameFolder;
+                File reusablePack = findReusableReadyPack(gameFolder, gameCheck.baseInput, titleId);
+                if (reusablePack != null) {
+                    registerReadyGame(titleId, gameName, gameInputForPack, reusablePack);
+                    runOnUiThread(() -> {
+                        building = false;
+                        activeBuildId = 0;
+                        if (uiHandle != null) {
+                            uiHandle.setVerifying(false, "");
+                            uiHandle.setBuildProgress(
+                                    false,
+                                    false,
+                                    false,
+                                    100,
+                                    4,
+                                    100,
+                                    "",
+                                    "Existing build found. Ready to play.",
+                                    false
+                            );
+                            uiHandle.requestRefresh();
+                        }
+                    });
+                    return;
+                }
+
                 BuildRequest req = new BuildRequest();
                 req.titleId = titleId;
                 req.name = gameName;
@@ -677,6 +713,10 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                 req.update = updateInput;
                 req.dlcs = dlcInputs;
                 req.gameDir = gameFolder;
+                File buildDestRoot = resolveBuildDestinationRoot(gameFolder, gameCheck.baseInput, titleId);
+                if (buildDestRoot != null) {
+                    req.buildDestination = buildDestRoot.getPath();
+                }
 
                 final String labelName = gameName;
                 runOnUiThread(() -> {
@@ -995,6 +1035,84 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                 });
             }
         });
+    }
+
+
+    private File findReusableReadyPack(File gameFolder, File baseInput, String titleId) {
+        if (titleId == null || titleId.isEmpty()) return null;
+        String tidUpper = titleId.toUpperCase(Locale.ROOT);
+        File gameInput = baseInput != null ? baseInput : gameFolder;
+        if (gameInput == null || !gameInput.exists()) return null;
+
+        List<File> candidates = new ArrayList<>();
+        if (gameFolder != null) {
+            candidates.add(new File(gameFolder, "pack"));
+            candidates.add(gameFolder);
+            candidates.add(new File(new File(gameFolder, tidUpper), "pack"));
+            File[] sub = gameFolder.listFiles();
+            if (sub != null) {
+                for (File f : sub) {
+                    if (f.isDirectory() && f.getName().equalsIgnoreCase(tidUpper)) {
+                        candidates.add(new File(f, "pack"));
+                    }
+                }
+            }
+        }
+        if (baseInput != null && baseInput.getParentFile() != null) {
+            candidates.add(new File(baseInput.getParentFile(), "pack"));
+        }
+        File discovered = Folders.packFor(this, gameInput, tidUpper);
+        if (discovered != null) {
+            candidates.add(discovered);
+        }
+
+        for (File cand : candidates) {
+            if (cand == null || !new File(cand, "pack.tsv").isFile()) continue;
+            try {
+                Pack p = Pack.read(cand);
+                if (!tidUpper.equalsIgnoreCase(p.titleId)) continue;
+                if (PackCheck.blocking(this, p, gameInput) != null) continue;
+                if (Pack.libraryProblem(cand, tidUpper) != null) continue;
+                return cand;
+            } catch (IOException ignored) {
+                // Not a readable/valid pack
+            }
+        }
+        return null;
+    }
+
+    private File resolveBuildDestinationRoot(File gameFolder, File baseInput, String titleId) {
+        if (titleId == null || titleId.isEmpty()) return null;
+        if (baseInput != null && baseInput.getParentFile() != null) {
+            File baseParent = baseInput.getParentFile();
+            if (baseParent.getName().equalsIgnoreCase(titleId) && baseParent.getParentFile() != null) {
+                return baseParent.getParentFile();
+            }
+        }
+        if (gameFolder != null) {
+            if (gameFolder.getName().equalsIgnoreCase(titleId) && gameFolder.getParentFile() != null) {
+                return gameFolder.getParentFile();
+            }
+            return gameFolder;
+        }
+        return null;
+    }
+
+    private void registerReadyGame(String titleId, String gameName, File gameInput, File packDir) {
+        String tidUpper = titleId.toUpperCase(Locale.ROOT);
+        Folders.pickedPack(this, tidUpper, packDir.getPath());
+        EngineBridge.ensureGameIcon(this, tidUpper, gameInput.getPath());
+        synchronized (Game.class) {
+            List<Game> existing = Game.load(this);
+            List<Game> updated = new ArrayList<>();
+            for (Game g : existing) {
+                if (!tidUpper.equalsIgnoreCase(g.titleId)) {
+                    updated.add(g);
+                }
+            }
+            updated.add(new Game(tidUpper, gameName, gameInput.getPath(), packDir.getPath(), System.currentTimeMillis()));
+            Game.save(this, updated);
+        }
     }
 
 }

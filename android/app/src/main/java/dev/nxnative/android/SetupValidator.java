@@ -457,6 +457,37 @@ public final class SetupValidator {
             }
         }
 
+        // Check <dir>/<TITLE_ID>/ subfolder (e.g. Peanuts Native build root folder)
+        if (!wantId.isEmpty()) {
+            File[] top = dir.listFiles();
+            boolean hasDirectContainer = false;
+            if (top != null) {
+                for (File f : top) {
+                    if (!f.isFile()) continue;
+                    String n = f.getName().toLowerCase(Locale.ROOT);
+                    if (n.endsWith(".nup") || n.endsWith(".nsp") || n.endsWith(".xci") || n.endsWith(".nsz") || n.endsWith(".xcz")) {
+                        hasDirectContainer = true;
+                        break;
+                    }
+                }
+            }
+            if (!hasDirectContainer) {
+                File sub = new File(dir, wantId);
+                if (!sub.isDirectory() && top != null) {
+                    for (File f : top) {
+                        if (f.isDirectory() && f.getName().equalsIgnoreCase(wantId)) {
+                            sub = f;
+                            break;
+                        }
+                    }
+                }
+                if (sub.isDirectory()) {
+                    GameFolderResult subRes = validateGameFolder(sub, keysReady, profile, probeProvider, dumpIdProvider);
+                    if (subRes.valid) return subRes;
+                }
+            }
+        }
+
         File[] files = dir.listFiles();
         if (files == null || files.length == 0) {
             return GameFolderResult.fail("Folder is empty. Select a folder containing your Switch Base Game.");
