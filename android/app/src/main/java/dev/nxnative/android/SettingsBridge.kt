@@ -217,6 +217,8 @@ object SettingsBridge {
     val STICK_MODE_VALUES = listOf("fixed", "floating", "hidden", "swipe")
     val STICK_MODE_LABELS = listOf("Fixed", "Floating", "Hidden", "Swipe")
     val AMIIBO_WHEN_LABELS = listOf("Suggest", "Highlight", "Auto-open")
+    val GAME_LANGUAGE_CODES: List<String> get() = GameLanguage.CODES.toList()
+    val GAME_LANGUAGE_NAMES: List<String> get() = GameLanguage.NAMES.toList()
 
     private fun activeGame(context: Context, titleId: String): Game? {
         val tid = titleId.uppercase(Locale.ROOT)

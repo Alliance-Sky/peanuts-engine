@@ -43,7 +43,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import dev.nxnative.android.GameLanguage
 import dev.nxnative.android.SettingsBridge
 import dev.nxnative.android.ui.theme.LocalPeanutsTheme
 
@@ -144,14 +143,14 @@ fun SystemSettingsScreen(
                                 selectedLabelColor = tokens.colors.accent,
                             ),
                         )
-                        GameLanguage.CODES.forEachIndexed { idx, code ->
+                        SettingsBridge.GAME_LANGUAGE_CODES.forEachIndexed { idx, code ->
                             FilterChip(
                                 selected = snap.gameLangCode == code,
                                 onClick = {
                                     SettingsBridge.setGameLang(context, titleId, code)
                                     localTick++
                                 },
-                                label = { Text(GameLanguage.NAMES[idx]) },
+                                label = { Text(SettingsBridge.GAME_LANGUAGE_NAMES[idx]) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = tokens.colors.accent.copy(alpha = 0.2f),
                                     selectedLabelColor = tokens.colors.accent,
