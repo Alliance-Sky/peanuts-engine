@@ -2,6 +2,8 @@
 // the user's pack and game folder stay on the phone's storage (android/README.md, peanuts-docs/development/android/TESTING.md)
 plugins {
     id 'com.android.application' version '8.13.2'
+    id 'org.jetbrains.kotlin.android' version '2.2.0'
+    id 'org.jetbrains.kotlin.plugin.compose' version '2.2.0'
 }
 
 // The games this APK runs: -PnxGames=<title ID>,<title ID>,... (default: gradle.properties' nxGames, every game supported on Android). Each has its profile (dm/games/<title ID>) compiled into a host of its
@@ -20,6 +22,9 @@ def nxModLibs = []
 // -PnxApp=<suffix> builds another test app, dev.nxnative.android.<suffix> ("Peanuts Native <suffix>", or -PnxLabel), beside the test app: one game's bring-up (-PnxApp=mkw) installs
 // without replacing the test app other agents run. It is a test app (saves-test/), with its own files folder (Android/data/dev.nxnative.android.<suffix>/files: env.txt, logs)
 def nxApp = providers.gradleProperty('nxApp').getOrElse('')
+// Optional per-game UI skin overlay: -PnxSkin=<name> overlays android/app/src/skins/<name>/{res,assets,java}
+def nxSkin = providers.gradleProperty('nxSkin').getOrElse('')
+if (nxSkin && !(nxSkin ==~ /[a-z][a-z0-9_-]*/)) throw new GradleException("nxSkin must be lower-case letters, digits, _ or -, not $nxSkin")
 if (nxApp && !(nxApp ==~ /[a-z][a-z0-9]*/)) throw new GradleException("nxApp must be lower-case letters and digits, not $nxApp")
 // PEANUTS: -PnxRelease=true (with -PnxApp=peanuts) builds the Peanuts Native release: not debuggable, signed with the release key named by the environment
 // (NX_SIGN_STORE, NX_SIGN_ALIAS, NX_SIGN_PASS; the key never lives in this repository), so an update installs over it and adb cannot run-as into the user's keys; give -PnxVersion=X.Y.Z for the update check
@@ -498,12 +503,20 @@ android {
             }
         }
     }
-    buildFeatures { buildConfig true }
+    buildFeatures {
+        buildConfig true
+        compose true
+    }
     // The icon's variant badge: a "T" dot on the test app (res/drawable/ic_launcher_badge*.xml), which the Peanuts overlay empties
     sourceSets {
         main {
             java.srcDirs += 'src/ondevice/java'
             java.srcDirs += '../../dm/third_party/mistel/java'   // PEANUTS: Mistel's MIT library for .mncf cheat files, shipped unchanged (dm/third_party/mistel/README.md)
+            if (nxSkin) {
+                res.srcDirs += "src/skins/${nxSkin}/res"
+                assets.srcDirs += "src/skins/${nxSkin}/assets"
+                java.srcDirs += "src/skins/${nxSkin}/java"
+            }
         }
         // The service and its permissions, merged over the main manifest (a build type's manifest is an overlay)
         release { manifest.srcFile 'src/ondevice/AndroidManifest.xml' }
@@ -530,7 +543,38 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
+    kotlinOptions {
+        jvmTarget = '17'
+    }
     lint { abortOnError false; checkReleaseBuilds false }
+}
+
+dependencies {
+    def composeBom = platform('androidx.compose:compose-bom:2026.06.00')
+    implementation composeBom
+    androidTestImplementation composeBom
+
+    implementation 'androidx.compose.ui:ui'
+    implementation 'androidx.compose.ui:ui-graphics'
+    implementation 'androidx.compose.ui:ui-tooling-preview'
+    implementation 'androidx.compose.foundation:foundation'
+    implementation 'androidx.compose.material3:material3'
+    implementation 'androidx.compose.material3:material3-adaptive-navigation-suite'
+    implementation 'androidx.compose.material:material-icons-extended'
+
+    implementation 'androidx.compose.material3.adaptive:adaptive:1.2.0'
+    implementation 'androidx.compose.material3.adaptive:adaptive-layout:1.2.0'
+    implementation 'androidx.compose.material3.adaptive:adaptive-navigation:1.2.0'
+    implementation 'androidx.window:window:1.5.0'
+
+    implementation 'androidx.activity:activity-compose:1.13.0'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.10.0'
+    implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0'
+    implementation 'androidx.navigationevent:navigationevent-compose:1.1.0'
+
+    debugImplementation 'androidx.compose.ui:ui-tooling'
+    debugImplementation 'androidx.compose.ui:ui-test-manifest'
+    androidTestImplementation 'androidx.compose.ui:ui-test-junit4'
 }
 
 // The log digest's tables (ExitWatch's notice, LogDigest.java): dm/tools/log_rules.tsv and log_noise.tsv, the files dm/tools/log_digest.py reads, copied at every build
