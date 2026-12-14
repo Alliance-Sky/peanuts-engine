@@ -1,67 +1,67 @@
 package dev.nxnative.android.ui.state
 
 import android.app.Application
+import android.os.Build
+import android.os.Environment
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import dev.nxnative.android.EngineBridge
 import dev.nxnative.android.GameEntry
+import dev.nxnative.android.GameReadinessStatus
 import dev.nxnative.android.GlobalSettingsSnapshot
 import dev.nxnative.android.ui.config.UiConfig
 import dev.nxnative.android.ui.config.UiConfigLoader
-import dev.nxnative.android.ui.config.UiMode
+import dev.peanuts.PeanutsPrefs
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class LauncherDestination {
-    LIBRARY,
+    SETUP,
     SETTINGS,
 }
 
-enum class LibrarySort {
-    RECENT,
-    NAME,
-}
+data class SetupSelections(
+    val hasAllFilesAccess: Boolean = false,
+    val hasProdKeys: Boolean = false,
+    val hasFirmware: Boolean = false,
+    val gameFolderPath: String = "",
+    val gameFolderSummary: String = "",
+    val updateFolderPath: String = "",
+    val updateFolderSummary: String = "",
+    val dlcFolderPath: String = "",
+    val dlcFolderSummary: String = "",
+    val dlcCount: Int = 0,
+)
+
+data class BuildProgressState(
+    val isBuilding: Boolean = false,
+    val indeterminate: Boolean = false,
+    val percent: Int = 0,
+    val statusText: String = "",
+    val isError: Boolean = false,
+)
 
 data class LauncherUiState(
     val isLoading: Boolean = true,
     val config: UiConfig = UiConfig(),
-    val destination: LauncherDestination = LauncherDestination.LIBRARY,
-    val searchQuery: String = "",
-    val sort: LibrarySort = LibrarySort.RECENT,
-    val games: List<GameEntry> = emptyList(),
-    val selectedTitleId: String? = null,
+    val destination: LauncherDestination = LauncherDestination.SETUP,
+    val setup: SetupSelections = SetupSelections(),
+    val buildProgress: BuildProgressState = BuildProgressState(),
+    val installedGame: GameEntry? = null,
     val settings: GlobalSettingsSnapshot? = null,
 ) {
-    val visibleGames: List<GameEntry>
-        get() {
-            val base = if (config.mode == UiMode.SINGLE_GAME && config.targetTitleId.isNotBlank()) {
-                games.filter { it.titleId.equals(config.targetTitleId, ignoreCase = true) }
-            } else {
-                games
-            }
-            val filtered = if (searchQuery.isBlank()) {
-                base
-            } else {
-                val q = searchQuery.trim()
-                base.filter {
-                    it.name.contains(q, ignoreCase = true) ||
-                        it.titleId.contains(q, ignoreCase = true)
-                }
-            }
-            return when (sort) {
-                LibrarySort.RECENT -> filtered.sortedWith(
-                    compareByDescending<GameEntry> { it.lastUsedMs }.thenBy { it.name.lowercase() },
-                )
-                LibrarySort.NAME -> filtered.sortedBy { it.name.lowercase() }
-            }
-        }
+    val isReadyToPlay: Boolean
+        get() = installedGame?.status == GameReadinessStatus.READY
 
-    val selectedGame: GameEntry?
-        get() = visibleGames.firstOrNull { it.titleId == selectedTitleId }
-            ?: if (config.mode == UiMode.SINGLE_GAME) visibleGames.firstOrNull() else null
+    val canStartBuild: Boolean
+        get() = !buildProgress.isBuilding &&
+            setup.hasAllFilesAccess &&
+            setup.gameFolderPath.isNotBlank()
 }
 
 class LauncherViewModel(application: Application) : AndroidViewModel(application) {
@@ -75,28 +75,35 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun refresh() {
         val ctx = getApplication<Application>()
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true) }
-            val cfg = UiConfigLoader.load(ctx)
+            val cfg = withContext(Dispatchers.IO) { UiConfigLoader.load(ctx) }
             val games = EngineBridge.loadLibrary(ctx)
             val settings = EngineBridge.loadGlobalSettings(ctx)
-            val defaultSort = if (cfg.layout.defaultSort.equals("name", ignoreCase = true)) {
-                LibrarySort.NAME
+            val hasAccess = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Environment.isExternalStorageManager()
             } else {
-                LibrarySort.RECENT
+                true
             }
-            _uiState.update { current ->
-                val targetSelection = when {
-                    cfg.mode == UiMode.SINGLE_GAME && cfg.targetTitleId.isNotBlank() -> cfg.targetTitleId
-                    current.selectedTitleId != null && games.any { it.titleId == current.selectedTitleId } -> current.selectedTitleId
-                    else -> games.firstOrNull()?.titleId
-                }
-                current.copy(
+            val (hasKeys, hasFw) = withContext(Dispatchers.IO) {
+                PeanutsPrefs.hasKeys(ctx) to (PeanutsPrefs.hasFonts(ctx) || PeanutsPrefs.firmwareRead(ctx) > 0)
+            }
+            val activeGame = if (cfg.targetTitleId.isNotBlank()) {
+                games.firstOrNull { it.titleId.equals(cfg.targetTitleId, ignoreCase = true) }
+                    ?: games.firstOrNull()
+            } else {
+                games.firstOrNull()
+            }
+
+            _uiState.update { cur ->
+                cur.copy(
                     isLoading = false,
                     config = cfg,
-                    sort = defaultSort,
-                    games = games,
-                    selectedTitleId = targetSelection,
+                    installedGame = activeGame,
                     settings = settings,
+                    setup = cur.setup.copy(
+                        hasAllFilesAccess = hasAccess,
+                        hasProdKeys = hasKeys,
+                        hasFirmware = hasFw,
+                    ),
                 )
             }
         }
@@ -106,18 +113,48 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { it.copy(destination = destination) }
     }
 
-    fun updateSearch(query: String) {
-        _uiState.update { it.copy(searchQuery = query) }
-    }
-
-    fun toggleSort() {
+    fun updateGameFolder(path: String, summary: String) {
         _uiState.update {
-            it.copy(sort = if (it.sort == LibrarySort.RECENT) LibrarySort.NAME else LibrarySort.RECENT)
+            it.copy(setup = it.setup.copy(gameFolderPath = path, gameFolderSummary = summary))
         }
     }
 
-    fun selectGame(titleId: String?) {
-        _uiState.update { it.copy(selectedTitleId = titleId) }
+    fun updateUpdateFolder(path: String, summary: String) {
+        _uiState.update {
+            it.copy(setup = it.setup.copy(updateFolderPath = path, updateFolderSummary = summary))
+        }
+    }
+
+    fun updateDlcFolder(path: String, summary: String, count: Int) {
+        _uiState.update {
+            it.copy(
+                setup = it.setup.copy(
+                    dlcFolderPath = path,
+                    dlcFolderSummary = summary,
+                    dlcCount = count,
+                ),
+            )
+        }
+    }
+
+    fun updateBuildProgress(
+        isBuilding: Boolean,
+        indeterminate: Boolean,
+        percent: Int,
+        statusText: String,
+        isError: Boolean = false,
+    ) {
+        _uiState.update {
+            it.copy(
+                buildProgress = BuildProgressState(
+                    isBuilding = isBuilding,
+                    indeterminate = indeterminate,
+                    percent = percent.coerceIn(0, 100),
+                    statusText = statusText,
+                    isError = isError,
+                ),
+            )
+        }
     }
 
     fun setWindowResolution(value: String) {

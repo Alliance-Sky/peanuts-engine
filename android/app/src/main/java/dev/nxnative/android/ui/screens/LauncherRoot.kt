@@ -18,39 +18,36 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.SportsEsports
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Tv
-import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -59,13 +56,13 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -84,6 +81,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -92,15 +90,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
-import dev.nxnative.android.GameEntry
-import dev.nxnative.android.GameReadinessStatus
 import dev.nxnative.android.ui.adaptive.AdaptivePostureState
 import dev.nxnative.android.ui.adaptive.DevicePosture
 import dev.nxnative.android.ui.adaptive.NavChrome
-import dev.nxnative.android.ui.adaptive.WidthTier
 import dev.nxnative.android.ui.adaptive.rememberAdaptivePostureState
 import dev.nxnative.android.ui.config.LocalUiConfig
-import dev.nxnative.android.ui.config.UiMode
 import dev.nxnative.android.ui.ext.UiExtensionRegistry
 import dev.nxnative.android.ui.state.LauncherDestination
 import dev.nxnative.android.ui.state.LauncherUiState
@@ -109,17 +103,33 @@ import dev.nxnative.android.ui.theme.LocalPeanutsTheme
 import dev.nxnative.android.ui.theme.PeanutsTheme
 
 interface LauncherActions {
+    fun onAllowFilesAccess()
+    fun onSelectProdKeys()
+    fun onSelectFirmware()
+    fun onSelectGameFolder()
+    fun onSelectUpdateFolder()
+    fun onSelectDlcFolder()
+    fun onSetupAndBuild()
     fun onPlayGame(titleId: String, name: String, gameDir: String, packDir: String)
-    fun onAddGameFolder()
     fun onInstallDriverZip()
-    fun onOpenStoragePermission()
 }
+
+data class HostUiEvent(
+    val id: Int = 0,
+    val type: String = "",
+    val str1: String = "",
+    val str2: String = "",
+    val int1: Int = 0,
+    val flag1: Boolean = false,
+    val flag2: Boolean = false,
+)
 
 @Composable
 fun PeanutsLauncherRoot(
     activity: ComponentActivity,
     actions: LauncherActions,
     refreshSignal: Int,
+    hostEvent: HostUiEvent,
     viewModel: LauncherViewModel = viewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -129,26 +139,31 @@ fun PeanutsLauncherRoot(
         if (refreshSignal > 0) viewModel.refresh()
     }
 
-    var compactDetailOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(hostEvent.id) {
+        if (hostEvent.id <= 0) return@LaunchedEffect
+        when (hostEvent.type) {
+            "game_folder" -> viewModel.updateGameFolder(hostEvent.str1, hostEvent.str2)
+            "update_folder" -> viewModel.updateUpdateFolder(hostEvent.str1, hostEvent.str2)
+            "dlc_folder" -> viewModel.updateDlcFolder(hostEvent.str1, hostEvent.str2, hostEvent.int1)
+            "build_progress" -> viewModel.updateBuildProgress(
+                isBuilding = hostEvent.flag1,
+                indeterminate = hostEvent.flag2,
+                percent = hostEvent.int1,
+                statusText = hostEvent.str1,
+                isError = hostEvent.str2 == "error",
+            )
+        }
+    }
 
     SideEffect {
         activity.window.isNavigationBarContrastEnforced = posture.navChrome != NavChrome.BOTTOM_BAR
     }
 
-    val backEnabled = (!posture.isDualPaneRecommended && compactDetailOpen) ||
-        state.searchQuery.isNotBlank() ||
-        state.destination != LauncherDestination.LIBRARY
     val backState = rememberNavigationEventState(currentInfo = NavigationEventInfo.None)
     NavigationBackHandler(
         state = backState,
-        isBackEnabled = backEnabled,
-        onBackCompleted = {
-            when {
-                !posture.isDualPaneRecommended && compactDetailOpen -> compactDetailOpen = false
-                state.searchQuery.isNotBlank() -> viewModel.updateSearch("")
-                state.destination != LauncherDestination.LIBRARY -> viewModel.navigate(LauncherDestination.LIBRARY)
-            }
-        },
+        isBackEnabled = state.destination != LauncherDestination.SETUP,
+        onBackCompleted = { viewModel.navigate(LauncherDestination.SETUP) },
     )
 
     PeanutsTheme(config = state.config) {
@@ -161,20 +176,14 @@ fun PeanutsLauncherRoot(
                 if (posture.navChrome == NavChrome.BOTTOM_BAR) {
                     NavigationBar(containerColor = tokens.colors.surface) {
                         NavigationBarItem(
-                            selected = state.destination == LauncherDestination.LIBRARY,
-                            onClick = {
-                                compactDetailOpen = false
-                                viewModel.navigate(LauncherDestination.LIBRARY)
-                            },
-                            icon = { Icon(Icons.Filled.SportsEsports, contentDescription = "Library") },
-                            label = { Text("Library") },
+                            selected = state.destination == LauncherDestination.SETUP,
+                            onClick = { viewModel.navigate(LauncherDestination.SETUP) },
+                            icon = { Icon(Icons.Filled.Build, contentDescription = "Setup") },
+                            label = { Text("Setup") },
                         )
                         NavigationBarItem(
                             selected = state.destination == LauncherDestination.SETTINGS,
-                            onClick = {
-                                compactDetailOpen = false
-                                viewModel.navigate(LauncherDestination.SETTINGS)
-                            },
+                            onClick = { viewModel.navigate(LauncherDestination.SETTINGS) },
                             icon = { Icon(Icons.Filled.Settings, contentDescription = "Settings") },
                             label = { Text("Settings") },
                         )
@@ -197,20 +206,14 @@ fun PeanutsLauncherRoot(
                     ) {
                         Spacer(Modifier.height(8.dp))
                         NavigationRailItem(
-                            selected = state.destination == LauncherDestination.LIBRARY,
-                            onClick = {
-                                compactDetailOpen = false
-                                viewModel.navigate(LauncherDestination.LIBRARY)
-                            },
-                            icon = { Icon(Icons.Filled.SportsEsports, contentDescription = "Library") },
-                            label = { Text("Library") },
+                            selected = state.destination == LauncherDestination.SETUP,
+                            onClick = { viewModel.navigate(LauncherDestination.SETUP) },
+                            icon = { Icon(Icons.Filled.Build, contentDescription = "Setup") },
+                            label = { Text("Setup") },
                         )
                         NavigationRailItem(
                             selected = state.destination == LauncherDestination.SETTINGS,
-                            onClick = {
-                                compactDetailOpen = false
-                                viewModel.navigate(LauncherDestination.SETTINGS)
-                            },
+                            onClick = { viewModel.navigate(LauncherDestination.SETTINGS) },
                             icon = { Icon(Icons.Filled.Settings, contentDescription = "Settings") },
                             label = { Text("Settings") },
                         )
@@ -228,18 +231,10 @@ fun PeanutsLauncherRoot(
                         label = "destination_switch",
                     ) { dest ->
                         when (dest) {
-                            LauncherDestination.LIBRARY -> LibraryWorkspace(
+                            LauncherDestination.SETUP -> SingleGameSetupWorkspace(
                                 state = state,
                                 posture = posture,
                                 contentPadding = innerPadding,
-                                compactDetailOpen = compactDetailOpen,
-                                onSelectGame = { tid ->
-                                    viewModel.selectGame(tid)
-                                    if (!posture.isDualPaneRecommended) compactDetailOpen = true
-                                },
-                                onCloseCompactDetail = { compactDetailOpen = false },
-                                onSearchChange = viewModel::updateSearch,
-                                onToggleSort = viewModel::toggleSort,
                                 onRefresh = viewModel::refresh,
                                 actions = actions,
                             )
@@ -260,15 +255,10 @@ fun PeanutsLauncherRoot(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun LibraryWorkspace(
+private fun SingleGameSetupWorkspace(
     state: LauncherUiState,
     posture: AdaptivePostureState,
     contentPadding: PaddingValues,
-    compactDetailOpen: Boolean,
-    onSelectGame: (String) -> Unit,
-    onCloseCompactDetail: () -> Unit,
-    onSearchChange: (String) -> Unit,
-    onToggleSort: () -> Unit,
     onRefresh: () -> Unit,
     actions: LauncherActions,
 ) {
@@ -298,13 +288,6 @@ private fun LibraryWorkspace(
                 containerColor = tokens.colors.canvas,
                 titleContentColor = tokens.colors.textPrimary,
             ),
-            navigationIcon = {
-                if (!posture.isDualPaneRecommended && compactDetailOpen) {
-                    IconButton(onClick = onCloseCompactDetail) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                }
-            },
             title = {
                 Column {
                     Text(
@@ -331,16 +314,8 @@ private fun LibraryWorkspace(
                         color = tokens.colors.statusReady,
                     )
                 }
-                if (cfg.mode == UiMode.MULTI_GAME) {
-                    IconButton(onClick = onToggleSort) {
-                        Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Sort")
-                    }
-                }
                 IconButton(onClick = onRefresh) {
                     Icon(Icons.Filled.Refresh, contentDescription = "Refresh")
-                }
-                IconButton(onClick = actions::onAddGameFolder) {
-                    Icon(Icons.Filled.Add, contentDescription = "Add game")
                 }
             },
         )
@@ -352,66 +327,38 @@ private fun LibraryWorkspace(
             return
         }
 
-        if (cfg.mode == UiMode.SINGLE_GAME) {
-            val heroGame = state.selectedGame
-            if (heroGame == null) {
-                EmptyLibraryState(
-                    contentPadding = contentPadding,
-                    actions = actions,
-                    message = "Add your game dump folder to launch ${cfg.brand.appName}.",
-                )
-            } else {
-                GameDetailPane(
-                    game = heroGame,
-                    contentPadding = contentPadding,
-                    actions = actions,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-            return
-        }
+        val bottomPad = contentPadding.calculateBottomPadding() + 20.dp
 
+        // Tabletop / Horizontal Hinge Foldable: top screen = Hero + Actions, bottom screen = 6 Setup items.
         if (posture.posture == DevicePosture.TABLETOP_HORIZONTAL_HINGE) {
             val hingeGapDp = with(LocalDensity.current) {
                 (posture.hingeBoundsPx?.height() ?: 0).toDp().coerceAtLeast(12.dp)
             }
-            Column(Modifier.fillMaxSize()) {
-                Box(
-                    modifier = Modifier
-                        .weight(0.45f)
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                ) {
-                    val active = state.selectedGame
-                    if (active != null) {
-                        CompactHeroBanner(game = active, actions = actions)
-                    } else {
-                        EmptyLibraryState(contentPadding = PaddingValues(0.dp), actions = actions)
-                    }
-                }
-                Spacer(Modifier.height(hingeGapDp))
-                Box(
-                    modifier = Modifier
-                        .weight(0.55f)
-                        .fillMaxWidth(),
-                ) {
-                    LibraryGridPane(
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 16.dp),
+            ) {
+                Box(modifier = Modifier.weight(0.42f).fillMaxWidth()) {
+                    GameHeroAndActionsCard(
                         state = state,
-                        posture = posture,
-                        contentPadding = PaddingValues(
-                            start = 16.dp,
-                            end = 16.dp,
-                            bottom = contentPadding.calculateBottomPadding() + 16.dp,
-                        ),
-                        onSearchChange = onSearchChange,
-                        onSelectGame = onSelectGame,
                         actions = actions,
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
+                Spacer(Modifier.height(hingeGapDp))
+                SetupChecklistColumn(
+                    state = state,
+                    actions = actions,
+                    contentPadding = PaddingValues(bottom = bottomPad),
+                    showPrimaryButtons = false,
+                    modifier = Modifier.weight(0.58f).fillMaxWidth(),
+                )
             }
             return
         }
 
+        // Book Foldable / Tablet / Wide Landscape: 2-pane split (Hero+Build left, 6 Setup items right).
         if (posture.isDualPaneRecommended) {
             val hingeGapDp = with(LocalDensity.current) {
                 (posture.hingeBoundsPx?.width() ?: 0).toDp().coerceAtLeast(16.dp)
@@ -421,308 +368,140 @@ private fun LibraryWorkspace(
                     .fillMaxSize()
                     .padding(horizontal = 16.dp),
             ) {
-                Box(
+                Column(
                     modifier = Modifier
-                        .weight(0.54f)
-                        .fillMaxHeight(),
+                        .weight(0.44f)
+                        .fillMaxHeight()
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = bottomPad),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    LibraryGridPane(
+                    GameHeroAndActionsCard(
                         state = state,
-                        posture = posture,
-                        contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 16.dp),
-                        onSearchChange = onSearchChange,
-                        onSelectGame = onSelectGame,
                         actions = actions,
+                        modifier = Modifier.fillMaxWidth(),
                     )
+                    DeveloperExtensionSlots(state = state)
                 }
                 Spacer(Modifier.width(hingeGapDp))
-                Box(
-                    modifier = Modifier
-                        .weight(0.46f)
-                        .fillMaxHeight(),
-                ) {
-                    val selected = state.selectedGame
-                    if (selected != null) {
-                        GameDetailPane(
-                            game = selected,
-                            contentPadding = PaddingValues(bottom = contentPadding.calculateBottomPadding() + 16.dp),
-                            actions = actions,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    } else {
-                        EmptyDetailPlaceholder()
-                    }
-                }
+                SetupChecklistColumn(
+                    state = state,
+                    actions = actions,
+                    contentPadding = PaddingValues(bottom = bottomPad),
+                    showPrimaryButtons = false,
+                    modifier = Modifier.weight(0.56f).fillMaxHeight(),
+                )
             }
             return
         }
 
-        if (compactDetailOpen && state.selectedGame != null) {
-            GameDetailPane(
-                game = state.selectedGame!!,
-                contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    bottom = contentPadding.calculateBottomPadding() + 16.dp,
-                ),
-                actions = actions,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            LibraryGridPane(
-                state = state,
-                posture = posture,
-                contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    bottom = contentPadding.calculateBottomPadding() + 16.dp,
-                ),
-                onSearchChange = onSearchChange,
-                onSelectGame = onSelectGame,
-                actions = actions,
-            )
-        }
-    }
-}
-
-@Composable
-private fun LibraryGridPane(
-    state: LauncherUiState,
-    posture: AdaptivePostureState,
-    contentPadding: PaddingValues,
-    onSearchChange: (String) -> Unit,
-    onSelectGame: (String) -> Unit,
-    actions: LauncherActions,
-) {
-    val cfg = LocalUiConfig.current
-    val columns = when (posture.widthTier) {
-        WidthTier.COMPACT -> cfg.layout.compactGridColumns
-        WidthTier.MEDIUM -> cfg.layout.mediumGridColumns
-        WidthTier.EXPANDED, WidthTier.LARGE -> if (posture.isDualPaneRecommended) 2 else cfg.layout.expandedGridColumns
-    }
-
-    Column(Modifier.fillMaxSize()) {
-        OutlinedTextField(
-            value = state.searchQuery,
-            onValueChange = onSearchChange,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = if (posture.isDualPaneRecommended) 0.dp else 16.dp)
-                .padding(bottom = 12.dp),
-            singleLine = true,
-            placeholder = { Text("Search games or Title ID") },
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-            trailingIcon = {
-                if (state.searchQuery.isNotEmpty()) {
-                    IconButton(onClick = { onSearchChange("") }) {
-                        Icon(Icons.Filled.Close, contentDescription = "Clear search")
-                    }
-                }
-            },
+        // Compact Portrait / Medium Single-Pane: Hero + 6 Setup items + Setup & Build CTA.
+        SetupChecklistColumn(
+            state = state,
+            actions = actions,
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = bottomPad),
+            showPrimaryButtons = true,
+            modifier = Modifier.fillMaxSize(),
         )
-
-        if (state.visibleGames.isEmpty()) {
-            EmptyLibraryState(
-                contentPadding = contentPadding,
-                actions = actions,
-                message = if (state.searchQuery.isNotBlank()) {
-                    "No games match '${state.searchQuery}'."
-                } else {
-                    "Add a Switch game folder or dump to start playing."
-                },
-            )
-        } else {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(columns),
-                contentPadding = contentPadding,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxSize(),
-            ) {
-                items(
-                    items = state.visibleGames,
-                    key = { it.titleId },
-                    contentType = { "game_card" },
-                ) { game ->
-                    GameCard(
-                        game = game,
-                        selected = game.titleId == state.selectedTitleId,
-                        onClick = { onSelectGame(game.titleId) },
-                    )
-                }
-            }
-        }
     }
 }
 
 @Composable
-private fun GameCard(
-    game: GameEntry,
-    selected: Boolean,
-    onClick: () -> Unit,
+private fun GameHeroAndActionsCard(
+    state: LauncherUiState,
+    actions: LauncherActions,
+    modifier: Modifier = Modifier,
 ) {
     val tokens = LocalPeanutsTheme.current
-    var focused by remember { mutableStateOf(false) }
+    val cfg = LocalUiConfig.current
+    val game = state.installedGame
+    val build = state.buildProgress
 
-    val borderColor = when {
-        focused -> tokens.colors.accent
-        selected -> tokens.colors.accent.copy(alpha = 0.65f)
-        else -> tokens.colors.borderSubtle
+    val statusColor = when {
+        build.isBuilding -> tokens.colors.statusWorking
+        build.isError -> tokens.colors.statusError
+        state.isReadyToPlay -> tokens.colors.statusReady
+        else -> tokens.colors.statusWarning
     }
-    val statusColor = when (game.status) {
-        GameReadinessStatus.READY -> tokens.colors.statusReady
-        GameReadinessStatus.NEEDS_PACK -> tokens.colors.statusWarning
-        GameReadinessStatus.MISSING_FILES -> tokens.colors.statusError
-    }
-    val statusLabel = when (game.status) {
-        GameReadinessStatus.READY -> "READY"
-        GameReadinessStatus.NEEDS_PACK -> "NEEDS PACK"
-        GameReadinessStatus.MISSING_FILES -> "MISSING"
+    val statusText = when {
+        build.isBuilding -> "BUILDING"
+        build.isError -> "BUILD FAILED"
+        state.isReadyToPlay -> "READY TO PLAY"
+        else -> "SETUP REQUIRED"
     }
 
     Surface(
-        shape = MaterialTheme.shapes.medium,
-        color = if (selected) tokens.colors.surfaceElevated else tokens.colors.surface,
-        border = BorderStroke(if (focused) 2.dp else 1.dp, borderColor),
-        modifier = Modifier
-            .fillMaxWidth()
-            .onFocusChanged { focused = it.isFocused }
-            .focusable()
-            .clickable(onClick = onClick),
+        shape = MaterialTheme.shapes.large,
+        color = tokens.colors.surface,
+        border = BorderStroke(1.dp, tokens.colors.borderSubtle),
+        modifier = modifier,
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
                         .size(8.dp)
                         .clip(CircleShape)
                         .background(statusColor),
                 )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = statusLabel,
-                    style = tokens.telemetrySmallStyle,
-                    color = statusColor,
-                    modifier = Modifier.weight(1f),
-                )
+                Spacer(Modifier.width(8.dp))
+                Text(statusText, style = tokens.telemetrySmallStyle, color = statusColor)
             }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = game.name,
-                style = MaterialTheme.typography.titleMedium,
-                color = tokens.colors.textPrimary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = game.titleId,
-                style = tokens.telemetrySmallStyle,
-                color = tokens.colors.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
 
-@Composable
-private fun CompactHeroBanner(
-    game: GameEntry,
-    actions: LauncherActions,
-) {
-    val tokens = LocalPeanutsTheme.current
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = tokens.colors.surface,
-        border = BorderStroke(1.dp, tokens.colors.borderSubtle),
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(16.dp),
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column {
                 Text(
-                    text = game.name,
+                    text = game?.name ?: cfg.brand.appName,
                     style = MaterialTheme.typography.headlineMedium,
                     color = tokens.colors.textPrimary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = game.titleId,
-                    style = tokens.telemetryStyle,
-                    color = tokens.colors.textSecondary,
-                )
+                val tid = game?.titleId?.ifBlank { cfg.targetTitleId } ?: cfg.targetTitleId
+                if (tid.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(tid, style = tokens.telemetryStyle, color = tokens.colors.textSecondary)
+                }
             }
-            Spacer(Modifier.width(12.dp))
-            Button(
-                onClick = { actions.onPlayGame(game.titleId, game.name, game.gameDir, game.packDir) },
-                enabled = game.status == GameReadinessStatus.READY,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = tokens.colors.accent,
-                    contentColor = tokens.colors.onAccent,
-                ),
-                modifier = Modifier.height(48.dp),
+
+            if (build.isBuilding || build.statusText.isNotBlank()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (build.isBuilding) {
+                        if (build.indeterminate) {
+                            LinearProgressIndicator(
+                                color = tokens.colors.accent,
+                                trackColor = tokens.colors.surfaceElevated,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                progress = { build.percent / 100f },
+                                color = tokens.colors.accent,
+                                trackColor = tokens.colors.surfaceElevated,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                    if (build.statusText.isNotBlank()) {
+                        Text(
+                            text = build.statusText,
+                            style = tokens.telemetrySmallStyle,
+                            color = if (build.isError) tokens.colors.statusError else tokens.colors.textSecondary,
+                        )
+                    }
+                }
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                Spacer(Modifier.width(6.dp))
-                Text("Play")
-            }
-        }
-    }
-}
-
-@Composable
-private fun GameDetailPane(
-    game: GameEntry,
-    contentPadding: PaddingValues,
-    actions: LauncherActions,
-    modifier: Modifier = Modifier,
-) {
-    val tokens = LocalPeanutsTheme.current
-    val cfg = LocalUiConfig.current
-    val preset = cfg.gamePresets[game.titleId.uppercase()]
-    val extraSections = remember(game.titleId) { UiExtensionRegistry.gameSectionsFor(game.titleId) }
-
-    Column(
-        modifier = modifier
-            .verticalScroll(rememberScrollState())
-            .padding(contentPadding),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Surface(
-            shape = MaterialTheme.shapes.large,
-            color = tokens.colors.surface,
-            border = BorderStroke(1.dp, tokens.colors.borderSubtle),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.padding(18.dp)) {
-                Text(
-                    text = game.name,
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = tokens.colors.textPrimary,
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = game.titleId,
-                    style = tokens.telemetryStyle,
-                    color = tokens.colors.textSecondary,
-                )
-                Spacer(Modifier.height(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (state.isReadyToPlay && game != null) {
                     Button(
                         onClick = { actions.onPlayGame(game.titleId, game.name, game.gameDir, game.packDir) },
-                        enabled = game.status == GameReadinessStatus.READY,
+                        enabled = !build.isBuilding,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = tokens.colors.accent,
                             contentColor = tokens.colors.onAccent,
@@ -732,53 +511,227 @@ private fun GameDetailPane(
                             .height(48.dp),
                     ) {
                         Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Play")
+                    }
+                    FilledTonalButton(
+                        onClick = actions::onSetupAndBuild,
+                        enabled = state.canStartBuild,
+                        modifier = Modifier.height(48.dp),
+                    ) {
+                        Icon(Icons.Filled.Build, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Rebuild")
+                    }
+                } else {
+                    Button(
+                        onClick = actions::onSetupAndBuild,
+                        enabled = state.canStartBuild,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = tokens.colors.accent,
+                            contentColor = tokens.colors.onAccent,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp),
+                    ) {
+                        Icon(Icons.Filled.Build, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
-                        Text(if (game.status == GameReadinessStatus.READY) "Launch Game" else "Pack Required")
+                        Text(if (build.isBuilding) "Building..." else "Setup and Build")
                     }
                 }
             }
         }
+    }
+}
 
-        if (preset != null) {
-            Surface(
-                shape = MaterialTheme.shapes.medium,
-                color = tokens.colors.surface,
-                border = BorderStroke(1.dp, tokens.colors.borderSubtle),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Recommended Preset", style = MaterialTheme.typography.titleMedium)
-                    preset.recommendedWindow?.let {
-                        Text("Resolution: $it", style = tokens.telemetryStyle, color = tokens.colors.textSecondary)
-                    }
-                    preset.recommendedFpsCap?.let {
-                        Text("Frame Cap: $it FPS", style = tokens.telemetryStyle, color = tokens.colors.textSecondary)
-                    }
-                    preset.driverHint?.let {
-                        Text("Driver Note: $it", style = MaterialTheme.typography.bodyMedium, color = tokens.colors.textSecondary)
-                    }
-                }
-            }
-        }
+@Composable
+private fun SetupChecklistColumn(
+    state: LauncherUiState,
+    actions: LauncherActions,
+    contentPadding: PaddingValues,
+    showPrimaryButtons: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val setup = state.setup
+    val busy = state.buildProgress.isBuilding
 
-        Surface(
-            shape = MaterialTheme.shapes.medium,
-            color = tokens.colors.surface,
-            border = BorderStroke(1.dp, tokens.colors.borderSubtle),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Paths", style = MaterialTheme.typography.titleMedium)
-                Text("Game: ${game.gameDir}", style = tokens.telemetrySmallStyle, color = tokens.colors.textSecondary)
-                Text(
-                    "Pack: ${game.packDir.ifBlank { "Not prepared yet" }}",
-                    style = tokens.telemetrySmallStyle,
-                    color = tokens.colors.textSecondary,
+    LazyColumn(
+        contentPadding = contentPadding,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = modifier,
+    ) {
+        if (showPrimaryButtons) {
+            item(key = "hero_card", contentType = "hero") {
+                GameHeroAndActionsCard(
+                    state = state,
+                    actions = actions,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
 
-        extraSections.forEach { slot ->
+        item(key = "step_files_access", contentType = "setup_row") {
+            SetupItemRow(
+                icon = Icons.Filled.VerifiedUser,
+                title = "Allow Files Access",
+                subtitle = if (setup.hasAllFilesAccess) "Granted" else "Required to read game, update, and DLC folders",
+                completed = setup.hasAllFilesAccess,
+                enabled = !busy,
+                onClick = actions::onAllowFilesAccess,
+            )
+        }
+
+        item(key = "step_prod_keys", contentType = "setup_row") {
+            SetupItemRow(
+                icon = Icons.Filled.Key,
+                title = "Select Prod Keys",
+                subtitle = if (setup.hasProdKeys) "prod.keys installed & verified" else "Select prod.keys (required for NSP / XCI)",
+                completed = setup.hasProdKeys,
+                enabled = !busy,
+                onClick = actions::onSelectProdKeys,
+            )
+        }
+
+        item(key = "step_firmware", contentType = "setup_row") {
+            SetupItemRow(
+                icon = Icons.Filled.Memory,
+                title = "Select Firmware",
+                subtitle = if (setup.hasFirmware) "Firmware shared fonts installed" else "Optional — select firmware .zip",
+                completed = setup.hasFirmware,
+                enabled = !busy,
+                onClick = actions::onSelectFirmware,
+            )
+        }
+
+        item(key = "step_game_folder", contentType = "setup_row") {
+            SetupItemRow(
+                icon = Icons.Filled.FolderOpen,
+                title = "Select Game Folder",
+                subtitle = setup.gameFolderSummary.ifBlank { "Pick folder containing base NSP / XCI / NUP or dump" },
+                completed = setup.gameFolderPath.isNotBlank(),
+                enabled = !busy,
+                onClick = actions::onSelectGameFolder,
+            )
+        }
+
+        item(key = "step_update_folder", contentType = "setup_row") {
+            SetupItemRow(
+                icon = Icons.Filled.SystemUpdate,
+                title = "Select Update Folder",
+                subtitle = setup.updateFolderSummary.ifBlank { "Optional — pick folder containing game update" },
+                completed = setup.updateFolderPath.isNotBlank(),
+                enabled = !busy,
+                onClick = actions::onSelectUpdateFolder,
+            )
+        }
+
+        item(key = "step_dlc_folder", contentType = "setup_row") {
+            SetupItemRow(
+                icon = Icons.Filled.Extension,
+                title = "Select DLC Folder",
+                subtitle = setup.dlcFolderSummary.ifBlank { "Optional — pick folder containing DLC files" },
+                completed = setup.dlcFolderPath.isNotBlank(),
+                enabled = !busy,
+                onClick = actions::onSelectDlcFolder,
+            )
+        }
+
+        if (showPrimaryButtons) {
+            item(key = "ext_slots", contentType = "extensions") {
+                DeveloperExtensionSlots(state = state)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SetupItemRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    completed: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val tokens = LocalPeanutsTheme.current
+    var focused by remember { mutableStateOf(false) }
+
+    val borderColor = when {
+        focused -> tokens.colors.accent
+        completed -> tokens.colors.statusReady.copy(alpha = 0.45f)
+        else -> tokens.colors.borderSubtle
+    }
+
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = if (focused) tokens.colors.surfaceElevated else tokens.colors.surface,
+        border = BorderStroke(if (focused) 2.dp else 1.dp, borderColor),
+        modifier = Modifier
+            .fillMaxWidth()
+            .onFocusChanged { focused = it.isFocused }
+            .focusable()
+            .clickable(enabled = enabled, onClick = onClick),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(MaterialTheme.shapes.small)
+                    .background(
+                        if (completed) tokens.colors.statusReady.copy(alpha = 0.14f)
+                        else tokens.colors.surfaceElevated,
+                    ),
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (completed) tokens.colors.statusReady else tokens.colors.accent,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = tokens.colors.textPrimary,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (completed) tokens.colors.statusReady else tokens.colors.textSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Icon(
+                imageVector = if (completed) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
+                contentDescription = null,
+                tint = if (completed) tokens.colors.statusReady else tokens.colors.textSecondary,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun DeveloperExtensionSlots(state: LauncherUiState) {
+    val tokens = LocalPeanutsTheme.current
+    val tid = state.installedGame?.titleId ?: state.config.targetTitleId
+    val slots = remember(tid) { UiExtensionRegistry.gameSectionsFor(tid) }
+    if (slots.isEmpty()) return
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        slots.forEach { slot ->
             Surface(
                 shape = MaterialTheme.shapes.medium,
                 color = tokens.colors.surface,
@@ -788,7 +741,7 @@ private fun GameDetailPane(
                 Column(modifier = Modifier.padding(14.dp)) {
                     Text(slot.title, style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(8.dp))
-                    slot.content(game.titleId)
+                    slot.content(tid)
                 }
             }
         }
@@ -904,7 +857,7 @@ private fun SettingsWorkspace(
                 SettingsSectionCard(title = "Controls & Performance") {
                     SettingsToggleRow(
                         title = "Controller Rumble",
-                        subtitle = "Default vibration state for games",
+                        subtitle = "Default vibration state for the game",
                         checked = settings.rumbleDefault,
                         onCheckedChange = viewModel::setRumbleDefault,
                     )
@@ -937,7 +890,7 @@ private fun SettingsWorkspace(
                                 onClick = actions::onInstallDriverZip,
                                 modifier = Modifier.height(44.dp),
                             ) {
-                                Icon(Icons.Filled.Memory, contentDescription = null)
+                                Icon(Icons.Filled.Folder, contentDescription = null)
                                 Spacer(Modifier.width(6.dp))
                                 Text("Install ZIP")
                             }
@@ -961,32 +914,8 @@ private fun SettingsWorkspace(
                 }
             }
 
-            item(key = "sec_storage_about", contentType = "settings_card") {
-                SettingsSectionCard(title = "Storage, Displays & Build") {
-                    Row(
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text("All Files Access", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                "Required to read game dumps and packs on shared storage",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = tokens.colors.textSecondary,
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = actions::onOpenStoragePermission,
-                            modifier = Modifier.height(44.dp),
-                        ) {
-                            Text("Manage")
-                        }
-                    }
-                    HorizontalDivider(
-                        modifier = Modifier.padding(vertical = 10.dp),
-                        color = tokens.colors.borderSubtle,
-                    )
+            item(key = "sec_about", contentType = "settings_card") {
+                SettingsSectionCard(title = "Displays & Build") {
                     Text(
                         "Posture: ${posture.widthTier.name} / ${posture.posture.name}" +
                             (if (posture.hasSecondaryDeviceDisplay) " · Secondary Display Ready" else "") +
@@ -995,7 +924,10 @@ private fun SettingsWorkspace(
                         color = tokens.colors.textSecondary,
                     )
                     if (cfg.brand.showBuildTag) {
-                        Spacer(Modifier.height(4.dp))
+                        HorizontalDivider(
+                            modifier = Modifier.padding(vertical = 8.dp),
+                            color = tokens.colors.borderSubtle,
+                        )
                         Text(
                             "Build: ${settings.buildTag}",
                             style = tokens.telemetrySmallStyle,
@@ -1092,80 +1024,5 @@ private fun DisplayBadge(label: String, color: Color) {
         Icon(Icons.Filled.Tv, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(4.dp))
         Text(label, style = tokens.telemetrySmallStyle, color = color)
-    }
-}
-
-@Composable
-private fun EmptyLibraryState(
-    contentPadding: PaddingValues,
-    actions: LauncherActions,
-    message: String = "Add a Switch game folder or dump to start playing.",
-) {
-    val tokens = LocalPeanutsTheme.current
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(contentPadding)
-            .padding(24.dp),
-    ) {
-        Surface(
-            shape = MaterialTheme.shapes.large,
-            color = tokens.colors.surface,
-            border = BorderStroke(1.dp, tokens.colors.borderSubtle),
-            modifier = Modifier.widthIn(max = 420.dp),
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.padding(24.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.FolderOpen,
-                    contentDescription = null,
-                    tint = tokens.colors.accent,
-                    modifier = Modifier.size(40.dp),
-                )
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = tokens.colors.textSecondary,
-                )
-                Spacer(Modifier.height(16.dp))
-                Button(
-                    onClick = actions::onAddGameFolder,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = tokens.colors.accent,
-                        contentColor = tokens.colors.onAccent,
-                    ),
-                    modifier = Modifier.height(48.dp),
-                ) {
-                    Icon(Icons.Filled.Add, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Add Game Folder")
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun EmptyDetailPlaceholder() {
-    val tokens = LocalPeanutsTheme.current
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(
-                imageVector = Icons.Filled.Warning,
-                contentDescription = null,
-                tint = tokens.colors.textSecondary,
-                modifier = Modifier.size(28.dp),
-            )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Select a game to inspect or launch",
-                style = MaterialTheme.typography.bodyMedium,
-                color = tokens.colors.textSecondary,
-            )
-        }
     }
 }

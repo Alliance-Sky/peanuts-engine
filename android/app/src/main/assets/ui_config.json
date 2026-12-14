@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "mode": "MULTI_GAME",
+  "mode": "SINGLE_GAME",
   "targetTitleId": "",
   "brand": {
     "appName": "Peanuts Native",
