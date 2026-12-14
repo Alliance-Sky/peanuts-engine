@@ -1471,7 +1471,9 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
             String ver = staged.version != null && !staged.version.isEmpty() ? ("v" + staged.version) : "verified";
             final String packLabel = readyNow
                     ? "Pack imported (" + ver + ") • Ready to play (no rebuild needed)"
-                    : "Pack imported (" + ver + ") • Shaders ready (skips shader build)";
+                    : (libProb != null
+                        ? "Pack imported (" + ver + ") • Older shader library (will update shaders)"
+                        : "Pack imported (" + ver + ") • Shaders ready (skips shader build)");
 
             // If Game Folder is already selected and ready now, refresh its summary too
             final boolean updateGameRow = readyNow && selectedGameFolder != null;

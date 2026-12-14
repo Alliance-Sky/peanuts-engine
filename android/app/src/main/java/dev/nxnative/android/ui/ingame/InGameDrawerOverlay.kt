@@ -146,8 +146,8 @@ fun InGameDrawerOverlay(
                 Surface(
                     modifier = Modifier
                         .fillMaxHeight()
-                        .fillMaxWidth(0.86f)
-                        .widthIn(max = 390.dp),
+                        .widthIn(max = 340.dp)
+                        .fillMaxWidth(0.86f),
                     color = tokens.colors.canvas.copy(alpha = 0.96f),
                     border = BorderStroke(1.dp, tokens.colors.borderSubtle),
                     shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp),
@@ -157,7 +157,7 @@ fun InGameDrawerOverlay(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
                         ) {
                             // Header
                             Row(
@@ -179,7 +179,10 @@ fun InGameDrawerOverlay(
                                         color = tokens.colors.accent,
                                     )
                                 }
-                                IconButton(onClick = { actions.closeDrawer() }) {
+                                IconButton(
+                                    onClick = { actions.closeDrawer() },
+                                    modifier = Modifier.size(32.dp),
+                                ) {
                                     Icon(
                                         imageVector = Icons.Filled.Close,
                                         contentDescription = "Close",
@@ -188,7 +191,7 @@ fun InGameDrawerOverlay(
                                 }
                             }
 
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(6.dp))
 
                             // Quick Actions Strip (all instant live actions)
                             QuickActionsStrip(
@@ -239,7 +242,7 @@ fun InGameDrawerOverlay(
                                 }
                             }
 
-                            Spacer(Modifier.height(10.dp))
+                            Spacer(Modifier.height(6.dp))
 
                             // Section Tabs
                             Row(
@@ -248,23 +251,31 @@ fun InGameDrawerOverlay(
                             ) {
                                 DrawerTab.entries.forEach { t ->
                                     val selected = tab == t
-                                    FilterChip(
-                                        selected = selected,
-                                        onClick = { tab = t },
-                                        label = {
+                                    Surface(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clickable { tab = t },
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = if (selected) tokens.colors.accent.copy(alpha = 0.22f) else tokens.colors.surface,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (selected) tokens.colors.accent.copy(alpha = 0.6f) else tokens.colors.borderSubtle,
+                                        ),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
                                             Text(
-                                                text = t.label,
+                                                text = if (t == DrawerTab.PERF) "Perf" else t.label,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
-                                                style = MaterialTheme.typography.labelMedium,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                color = if (selected) tokens.colors.accent else tokens.colors.textSecondary,
                                             )
-                                        },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = tokens.colors.accent.copy(alpha = 0.22f),
-                                            selectedLabelColor = tokens.colors.accent,
-                                        ),
-                                        modifier = Modifier.weight(1f),
-                                    )
+                                        }
+                                    }
                                 }
                             }
 
@@ -398,16 +409,16 @@ private fun QuickTile(
     Surface(
         modifier = modifier.clickable(onClick = onClick),
         color = bg,
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(9.dp),
         border = BorderStroke(1.dp, if (danger) tokens.colors.statusError.copy(alpha = 0.45f) else tokens.colors.borderSubtle),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 9.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
-            Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.size(5.dp))
+            Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.size(4.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
