@@ -201,20 +201,64 @@ fun LauncherRoot(
                             onOpenSettings = { viewModel.selectDestination(LauncherDestination.SETTINGS) },
                             actions = actions,
                         )
-                        LauncherDestination.SETTINGS -> SettingsWorkspace(
-                            state = state,
-                            contentPadding = innerPadding,
-                            viewModel = viewModel,
-                            onBack = {
-                                if (state.isReadyToPlay) {
-                                    viewModel.returnToReadyScreen()
-                                } else {
-                                    viewModel.selectDestination(LauncherDestination.SETUP)
-                                }
-                            },
-                            onOpenSetup = viewModel::openSetupFromSettings,
-                            actions = actions,
-                        )
+                    LauncherDestination.SETTINGS -> {
+                        val activeTitleId = state.installedGame?.titleId
+                            ?: state.activeProfile?.titleId
+                            ?: state.config.targetTitleId
+                            ?: ""
+                        val exitSettings = {
+                            settingsRoute = SettingsRoute.HUB
+                            if (state.isReadyToPlay) {
+                                viewModel.returnToReadyScreen()
+                            } else {
+                                viewModel.selectDestination(LauncherDestination.SETUP)
+                            }
+                        }
+                        when (settingsRoute) {
+                            SettingsRoute.HUB -> SettingsHubScreen(
+                                contentPadding = innerPadding,
+                                onBack = exitSettings,
+                                onSelectCategory = { settingsRoute = it },
+                            )
+                            SettingsRoute.GRAPHICS -> GraphicsSettingsScreen(
+                                titleId = activeTitleId,
+                                refreshTick = graphicsRefreshTick,
+                                contentPadding = innerPadding,
+                                onBack = { settingsRoute = SettingsRoute.HUB },
+                                onOpenGpuDriver = { settingsRoute = SettingsRoute.GRAPHICS_DRIVER },
+                                onOpenOverlay = { settingsRoute = SettingsRoute.GRAPHICS_OVERLAY },
+                                onPickLsfgDll = actions::onPickLsfgDll,
+                            )
+                            SettingsRoute.GRAPHICS_DRIVER -> GpuDriverSettingsScreen(
+                                titleId = activeTitleId,
+                                refreshTick = graphicsRefreshTick,
+                                contentPadding = innerPadding,
+                                onBack = { settingsRoute = SettingsRoute.GRAPHICS },
+                                onInstallLocalZip = actions::onInstallDriverZip,
+                                onDriversChanged = {
+                                    graphicsRefreshTick++
+                                    viewModel.refresh()
+                                },
+                            )
+                            SettingsRoute.GRAPHICS_OVERLAY -> OverlaySettingsScreen(
+                                titleId = activeTitleId,
+                                refreshTick = graphicsRefreshTick,
+                                contentPadding = innerPadding,
+                                onBack = { settingsRoute = SettingsRoute.GRAPHICS },
+                            )
+                            SettingsRoute.SETUP_FILES -> SetupFilesShortcutScreen(
+                                contentPadding = innerPadding,
+                                onBack = { settingsRoute = SettingsRoute.HUB },
+                                onOpenSetup = { viewModel.openSetupFromSettings() },
+                            )
+                            else -> SettingsCategoryPlaceholderScreen(
+                                title = settingsRoute.title,
+                                subtitle = "Verified and queued for the next Settings update.",
+                                contentPadding = innerPadding,
+                                onBack = { settingsRoute = SettingsRoute.HUB },
+                            )
+                        }
+                    }
                     }
                 }
             }
@@ -483,6 +527,56 @@ private fun SingleGameSetupStage(
                 required = false,
                 onClick = actions::onSelectDlcFolder,
             )
+
+            var showPackImportDialog by remember { mutableStateOf(false) }
+
+            SetupItemRow(
+                icon = Icons.Filled.FolderOpen,
+                title = "Import Pack (Optional)",
+                subtitle = setup.packError.ifBlank {
+                    when {
+                        setup.packLabel.isNotBlank() -> setup.packLabel
+                        else -> "Import a pre-built pack (.zip or folder) to skip building shaders"
+                    }
+                },
+                completed = setup.packPath.isNotBlank() && setup.packError.isBlank(),
+                isError = setup.packError.isNotBlank(),
+                required = false,
+                onClick = { showPackImportDialog = true },
+            )
+
+            if (showPackImportDialog) {
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { showPackImportDialog = false },
+                    title = { Text("Import Pre-Built Pack") },
+                    text = {
+                        Text(
+                            "Import an exported pack (.zip) or extracted pack folder for this game to skip shader compilation. You still need your Game Folder for game data.",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    },
+                    confirmButton = {
+                        androidx.compose.material3.TextButton(
+                            onClick = {
+                                showPackImportDialog = false
+                                actions.onImportPackZip()
+                            },
+                        ) {
+                            Text("Select Pack .zip")
+                        }
+                    },
+                    dismissButton = {
+                        androidx.compose.material3.TextButton(
+                            onClick = {
+                                showPackImportDialog = false
+                                actions.onImportPackFolder()
+                            },
+                        ) {
+                            Text("Select Pack Folder")
+                        }
+                    },
+                )
+            }
 
             if (build.isError && build.statusText.isNotBlank()) {
                 Surface(

@@ -47,6 +47,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -154,7 +155,7 @@ fun SettingsHubScreen(
                 modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
                 shape = RoundedCornerShape(tokens.shapes.cardCornerDp.dp),
                 color = tokens.colors.surface,
-                border = androidx.compose.foundation.BorderStroke(1.dp, tokens.colors.border),
+                border = androidx.compose.foundation.BorderStroke(1.dp, tokens.colors.borderSubtle),
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     SETTINGS_CATEGORIES.forEachIndexed { idx, cat ->
@@ -202,7 +203,7 @@ fun SettingsHubScreen(
                         }
                         if (idx < SETTINGS_CATEGORIES.lastIndex) {
                             HorizontalDivider(
-                                color = tokens.colors.border.copy(alpha = 0.65f),
+                                color = tokens.colors.borderSubtle.copy(alpha = 0.65f),
                                 modifier = Modifier.padding(start = 70.dp),
                             )
                         }
@@ -257,7 +258,7 @@ fun SetupFilesShortcutScreen(
                 modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
                 shape = RoundedCornerShape(tokens.shapes.cardCornerDp.dp),
                 color = tokens.colors.surface,
-                border = androidx.compose.foundation.BorderStroke(1.dp, tokens.colors.border),
+                border = androidx.compose.foundation.BorderStroke(1.dp, tokens.colors.borderSubtle),
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -277,7 +278,7 @@ fun SetupFilesShortcutScreen(
                         onClick = onOpenSetup,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = tokens.colors.accent,
-                            contentColor = tokens.colors.onAccent,
+                            contentColor = Color.Black,
                         ),
                     ) {
                         Text("Open Setup Screen")

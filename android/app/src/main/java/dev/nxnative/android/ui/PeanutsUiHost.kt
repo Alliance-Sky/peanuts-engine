@@ -24,6 +24,7 @@ sealed interface HostUiEvent {
     ) : HostUiEvent
     data class UpdateFolder(val path: String, val label: String) : HostUiEvent
     data class DlcFolder(val path: String, val label: String, val count: Int) : HostUiEvent
+    data class PackImport(val path: String, val label: String) : HostUiEvent
     data class BuildProgress(
         val isBuilding: Boolean,
         val isPaused: Boolean,
@@ -79,6 +80,10 @@ class PeanutsUiHandle internal constructor(
 
     fun setDlcFolderSelected(path: String, label: String, count: Int) {
         events.tryEmit(HostUiEvent.DlcFolder(path, label, count))
+    }
+
+    fun setPackImported(path: String, label: String) {
+        events.tryEmit(HostUiEvent.PackImport(path, label))
     }
 
     fun setGameFolder(
@@ -167,6 +172,7 @@ object PeanutsUiHost {
                         )
                         is HostUiEvent.UpdateFolder -> vm.setUpdateFolderSelected(ev.path, ev.label)
                         is HostUiEvent.DlcFolder -> vm.setDlcFolderSelected(ev.path, ev.label, ev.count)
+                        is HostUiEvent.PackImport -> vm.setPackImported(ev.path, ev.label)
                         is HostUiEvent.BuildProgress -> vm.setBuildProgress(
                             ev.isBuilding,
                             ev.isPaused,

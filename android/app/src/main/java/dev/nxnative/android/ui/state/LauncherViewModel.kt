@@ -49,6 +49,9 @@ data class SetupSelections(
     val gameError: String = "",
     val updateError: String = "",
     val dlcError: String = "",
+    val packPath: String = "",
+    val packLabel: String = "",
+    val packError: String = "",
 )
 
 data class BuildProgressState(
@@ -187,6 +190,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 "game" -> s.copy(isVerifying = false, verifyingLabel = "", gameError = error)
                 "update" -> s.copy(isVerifying = false, verifyingLabel = "", updateError = error)
                 "dlc" -> s.copy(isVerifying = false, verifyingLabel = "", dlcError = error)
+                "pack" -> s.copy(isVerifying = false, verifyingLabel = "", packError = error)
                 else -> s.copy(isVerifying = false, verifyingLabel = "")
             }
             state.copy(
@@ -274,6 +278,21 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     updateFolderPath = path,
                     updateFolderLabel = label,
                     updateError = "",
+                ),
+                buildProgress = state.buildProgress.copy(isError = false, statusText = ""),
+            )
+        }
+    }
+
+    fun setPackImported(path: String, label: String) {
+        _uiState.update { state ->
+            state.copy(
+                setup = state.setup.copy(
+                    packPath = path,
+                    packLabel = label,
+                    packError = "",
+                    isVerifying = false,
+                    verifyingLabel = "",
                 ),
                 buildProgress = state.buildProgress.copy(isError = false, statusText = ""),
             )

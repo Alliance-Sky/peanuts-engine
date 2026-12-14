@@ -733,7 +733,10 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                 req.dlcs = dlcInputs;
                 req.gameDir = gameFolder;
                 File buildDestRoot = resolveBuildDestinationRoot(gameFolder, gameCheck.baseInput, titleId);
-                if (buildDestRoot != null) {
+                File imp = importedPackDir;
+                boolean importedInAppStorage = imp != null && new File(imp, "pack.tsv").isFile()
+                        && (buildDestRoot == null || !imp.getAbsolutePath().startsWith(buildDestRoot.getAbsolutePath()));
+                if (buildDestRoot != null && !importedInAppStorage) {
                     req.buildDestination = buildDestRoot.getPath();
                 }
 
@@ -1064,6 +1067,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
         if (gameInput == null || !gameInput.exists()) return null;
 
         List<File> candidates = new ArrayList<>();
+        if (importedPackDir != null) candidates.add(importedPackDir);
         if (gameFolder != null) {
             candidates.add(new File(gameFolder, "pack"));
             candidates.add(gameFolder);
@@ -1131,6 +1135,207 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
             }
             updated.add(new Game(tidUpper, gameName, gameInput.getPath(), packDir.getPath(), System.currentTimeMillis()));
             Game.save(this, updated);
+        }
+    }
+
+
+    private void importPackFromZipUriAsync(Uri uri) {
+        packImporting = true;
+        runOnUiThread(() -> {
+            if (uiHandle != null) uiHandle.setVerifying(true, "Importing & verifying pack (.zip)...");
+        });
+        io.execute(() -> {
+            File tmpZip = null;
+            try {
+                File target = resolveImportedPackTarget();
+                File parent = target.getParentFile();
+                if (parent == null || (!parent.isDirectory() && !parent.mkdirs())) {
+                    rejectRow("pack", "Could not prepare pack storage directory.");
+                    return;
+                }
+                tmpZip = new File(parent, ".import_src_" + System.currentTimeMillis() + ".zip");
+                try (java.io.InputStream in = getContentResolver().openInputStream(uri);
+                     java.io.FileOutputStream out = new java.io.FileOutputStream(tmpZip)) {
+                    if (in == null) {
+                        rejectRow("pack", "Could not open the selected pack .zip file.");
+                        return;
+                    }
+                    byte[] buf = new byte[1 << 16];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    out.getFD().sync();
+                }
+                importPackSource(tmpZip, target);
+            } catch (Exception e) {
+                rejectRow("pack", e.getMessage() != null ? e.getMessage() : "Pack import failed.");
+            } finally {
+                if (tmpZip != null && tmpZip.exists()) tmpZip.delete();
+                packImporting = false;
+            }
+        });
+    }
+
+    private void importPackFromFolderUriAsync(Uri treeUri) {
+        try {
+            getContentResolver().takePersistableUriPermission(
+                    treeUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            );
+        } catch (SecurityException ignored) {}
+        File dir = resolveTreePath(treeUri);
+        if (dir == null || !dir.isDirectory()) {
+            rejectRow("pack", "Could not resolve pack folder on shared storage.");
+            return;
+        }
+        packImporting = true;
+        runOnUiThread(() -> {
+            if (uiHandle != null) uiHandle.setVerifying(true, "Importing & verifying pack folder...");
+        });
+        io.execute(() -> {
+            try {
+                File target = resolveImportedPackTarget();
+                importPackSource(dir, target);
+            } catch (Exception e) {
+                rejectRow("pack", e.getMessage() != null ? e.getMessage() : "Pack import failed.");
+            } finally {
+                packImporting = false;
+            }
+        });
+    }
+
+    private File resolveImportedPackTarget() {
+        SetupValidator.ProfileSpec profile = activeProfileSpec();
+        String tid = (profile != null && profile.titleId != null && !profile.titleId.isEmpty())
+                ? profile.titleId.toUpperCase(Locale.ROOT)
+                : (selectedBaseTitleId != null ? selectedBaseTitleId.toUpperCase(Locale.ROOT) : "");
+        if (selectedGameFolder != null && !tid.isEmpty()) {
+            File root = resolveBuildDestinationRoot(selectedGameFolder, selectedBaseInput, tid);
+            if (root != null && root.isDirectory() && root.canWrite()) {
+                File gameBuildDir = dev.peanuts.PeanutsPrefs.buildGameDir(root.getPath(), tid);
+                if (gameBuildDir != null) return new File(gameBuildDir, "pack");
+            }
+        }
+        return AppStorage.pack(this, tid.isEmpty() ? "pack" : tid);
+    }
+
+    private static long treeSizeBytes(File f) {
+        if (f == null || !f.exists()) return 0L;
+        if (!f.isDirectory()) return f.length();
+        long sum = 0L;
+        File[] list = f.listFiles();
+        if (list != null) {
+            for (File x : list) sum += treeSizeBytes(x);
+        }
+        return sum;
+    }
+
+    private static long usableSpaceFor(File target) {
+        for (File f = target; f != null; f = f.getParentFile()) {
+            if (f.isDirectory()) return f.getUsableSpace();
+        }
+        return 0L;
+    }
+
+    private void importPackSource(File source, File target) {
+        SetupValidator.ProfileSpec profile = activeProfileSpec();
+        String wantTitleId = (profile != null && profile.titleId != null && !profile.titleId.isEmpty())
+                ? profile.titleId.toUpperCase(Locale.ROOT)
+                : (selectedBaseTitleId != null && !selectedBaseTitleId.isEmpty()
+                    ? selectedBaseTitleId.toUpperCase(Locale.ROOT)
+                    : null);
+        if (wantTitleId == null || wantTitleId.isEmpty()) {
+            rejectRow("pack", "No target game profile is configured for this app.");
+            return;
+        }
+        if (building) {
+            rejectRow("pack", "A build is currently running. Stop or wait for it first.");
+            return;
+        }
+        File parent = target.getParentFile();
+        if (parent == null || (!parent.isDirectory() && !parent.mkdirs())) {
+            rejectRow("pack", "Cannot create destination folder for imported pack.");
+            return;
+        }
+
+        // 1. Verify title ID & free space (size + 256 MB spare) before unpacking
+        String packTitleId;
+        try {
+            packTitleId = PackZip.titleOf(source);
+        } catch (IOException e) {
+            rejectRow("pack", e.getMessage() != null ? e.getMessage() : "Not a valid Peanuts pack.");
+            return;
+        }
+        if (!wantTitleId.equalsIgnoreCase(packTitleId)) {
+            rejectRow("pack", "Wrong game pack (" + packTitleId + "). Expected " + wantTitleId + ".");
+            return;
+        }
+        long need = treeSizeBytes(source) + (256L << 20);
+        long free = usableSpaceFor(parent);
+        if (free > 0L && free < need) {
+            rejectRow("pack", "Not enough free storage to unpack this pack (need ~" + ((need + (1L << 20) - 1) >> 20) + " MB).");
+            return;
+        }
+
+        // 2. Stage into .partial with zip-slip, module completeness, and shader checks
+        Pack staged;
+        try {
+            staged = PackZip.stage(source, parent, wantTitleId);
+        } catch (IOException e) {
+            rejectRow("pack", e.getMessage() != null ? e.getMessage() : "Pack failed integrity checks.");
+            return;
+        }
+        File part = staged.dir;
+        try {
+            // 3. Verify shader library compatibility
+            String libProb = Pack.libraryProblem(part, wantTitleId);
+            boolean playableOlder = libProb != null
+                    && (Pack.playableLibrary(part, wantTitleId) != null || Pack.legacyLibrary(part, wantTitleId) != null);
+            if (libProb != null && !playableOlder) {
+                rejectRow("pack", "Incompatible shader library: " + libProb);
+                return;
+            }
+
+            // 4. If a .nup or unpacked dump is already selected, verify BuildCheck matches before swapping in
+            File baseInput = selectedBaseInput != null ? selectedBaseInput : selectedGameFolder;
+            boolean readyNow = false;
+            if (baseInput != null && selectedBaseIsNupOrDump) {
+                BuildCheck.Result bc = BuildCheck.build(staged, baseInput);
+                if (!bc.ok()) {
+                    rejectRow("pack", bc.message != null ? bc.message : "Pack does not match your selected game build.");
+                    return;
+                }
+                readyNow = (libProb == null);
+            }
+
+            // 5. Atomic swap into target (keeps .replaced until rename succeeds)
+            PackZip.swapIn(part, target);
+            importedPackDir = target;
+            Folders.pickedPack(this, wantTitleId, target.getPath());
+
+            String ver = staged.version != null && !staged.version.isEmpty() ? ("v" + staged.version) : "verified";
+            final String packLabel = readyNow
+                    ? "Pack imported (" + ver + ") • Ready to play (no rebuild needed)"
+                    : "Pack imported (" + ver + ") • Shaders ready (skips shader build)";
+
+            // If Game Folder is already selected and ready now, refresh its summary too
+            final boolean updateGameRow = readyNow && selectedGameFolder != null;
+            final String gameFolderPath = selectedGameFolder != null ? selectedGameFolder.getPath() : "";
+            final String gameSummary = (selectedBaseName != null && !selectedBaseName.isEmpty() ? selectedBaseName : wantTitleId)
+                    + " • Imported pack ready (no rebuild needed)";
+
+            runOnUiThread(() -> {
+                if (uiHandle != null) {
+                    uiHandle.setPackImported(target.getPath(), packLabel);
+                    if (updateGameRow) {
+                        uiHandle.setGameFolder(gameFolderPath, gameSummary, true, true);
+                    }
+                    uiHandle.setBuildProgress(false, false, 0, packLabel, false);
+                }
+            });
+        } catch (Exception e) {
+            rejectRow("pack", e.getMessage() != null ? e.getMessage() : "Could not finalize pack import.");
+        } finally {
+            if (part != null && part.exists()) SaveStore.deleteTree(part);
         }
     }
 

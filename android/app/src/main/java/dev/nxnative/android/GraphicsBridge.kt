@@ -131,10 +131,16 @@ object GraphicsBridge {
     )
 
     val ONLINE_DRIVER_REPOS = listOf(
+        "Alliance-Sky/turnip-peanuts-native",
         "K11MCH1/AdrenoToolsDrivers",
         "Weab-chan/freedreno_turnip-CI",
         "MrPurple666/purple-turnip",
     )
+
+    fun repoDisplayName(repo: String): String = when (repo) {
+        "Alliance-Sky/turnip-peanuts-native" -> "Peanuts Turnip"
+        else -> repo.substringBefore("/")
+    }
 
     fun load(context: Context, titleId: String): GraphicsSettingsSnapshot {
         val prof = Profile.of(titleId)
@@ -541,7 +547,7 @@ object GraphicsBridge {
                                 if (dl.isBlank()) continue
                                 assets.add(
                                     OnlineDriverAsset(
-                                        repoName = repo.substringBefore("/"),
+                                        repoName = repoDisplayName(repo),
                                         releaseTag = tag,
                                         assetName = name,
                                         downloadUrl = dl,

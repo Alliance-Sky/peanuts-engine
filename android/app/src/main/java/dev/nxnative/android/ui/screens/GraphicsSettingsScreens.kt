@@ -68,6 +68,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -149,7 +150,7 @@ fun GraphicsSettingsScreen(
                 Surface(
                     shape = RoundedCornerShape(tokens.shapes.cardCornerDp.dp),
                     color = tokens.colors.surface,
-                    border = BorderStroke(1.dp, tokens.colors.border),
+                    border = BorderStroke(1.dp, tokens.colors.borderSubtle),
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         GfxSubPageRow(
@@ -159,7 +160,7 @@ fun GraphicsSettingsScreen(
                             onClick = onOpenGpuDriver,
                         )
                         HorizontalDivider(
-                            color = tokens.colors.border.copy(alpha = 0.65f),
+                            color = tokens.colors.borderSubtle.copy(alpha = 0.65f),
                             modifier = Modifier.padding(start = 66.dp),
                         )
                         GfxSubPageRow(
@@ -378,7 +379,7 @@ fun GraphicsSettingsScreen(
                             Text(
                                 text = snap.lsfgDllNote.ifBlank { "No Lossless.dll selected yet." },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (snap.lsfgDllPresent) tokens.colors.success else tokens.colors.warning,
+                                color = if (snap.lsfgDllPresent) tokens.colors.statusReady else tokens.colors.statusWarning,
                             )
                             OutlinedButton(
                                 onClick = onPickLsfgDll,
@@ -513,7 +514,7 @@ fun GraphicsSettingsScreen(
                 Surface(
                     shape = RoundedCornerShape(tokens.shapes.cardCornerDp.dp),
                     color = tokens.colors.surface,
-                    border = BorderStroke(1.dp, tokens.colors.border),
+                    border = BorderStroke(1.dp, tokens.colors.borderSubtle),
                 ) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
@@ -794,7 +795,7 @@ fun GpuDriverSettingsScreen(
                                     Text(
                                         drv.problemNote,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = tokens.colors.warning,
+                                        color = tokens.colors.statusWarning,
                                     )
                                 }
                             }
@@ -834,7 +835,7 @@ fun GpuDriverSettingsScreen(
                     )
 
                     val repoLabels = listOf("" to "All") + GraphicsBridge.ONLINE_DRIVER_REPOS.map {
-                        it to it.substringBefore("/")
+                        it to GraphicsBridge.repoDisplayName(it)
                     }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -858,7 +859,7 @@ fun GpuDriverSettingsScreen(
                         enabled = !isFetchingOnline && installingAssetName == null,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = tokens.colors.accent,
-                            contentColor = tokens.colors.onAccent,
+                            contentColor = Color.Black,
                         ),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -866,7 +867,7 @@ fun GpuDriverSettingsScreen(
                             CircularProgressIndicator(
                                 modifier = Modifier.size(18.dp),
                                 strokeWidth = 2.dp,
-                                color = tokens.colors.onAccent,
+                                color = Color.Black,
                             )
                             Spacer(Modifier.width(8.dp))
                             Text("Loading Releases…")
@@ -881,7 +882,7 @@ fun GpuDriverSettingsScreen(
                         Text(
                             text = onlineError!!,
                             style = MaterialTheme.typography.bodySmall,
-                            color = tokens.colors.danger,
+                            color = tokens.colors.statusError,
                         )
                     }
 
@@ -1090,7 +1091,7 @@ private fun GfxSectionCard(
     Surface(
         shape = RoundedCornerShape(tokens.shapes.cardCornerDp.dp),
         color = tokens.colors.surface,
-        border = BorderStroke(1.dp, tokens.colors.border),
+        border = BorderStroke(1.dp, tokens.colors.borderSubtle),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -1106,7 +1107,7 @@ private fun GfxSectionCard(
 private fun GfxDivider() {
     val tokens = LocalPeanutsTheme.current
     HorizontalDivider(
-        color = tokens.colors.border.copy(alpha = 0.55f),
+        color = tokens.colors.borderSubtle.copy(alpha = 0.55f),
         modifier = Modifier.padding(vertical = 4.dp),
     )
 }
@@ -1142,7 +1143,7 @@ private fun GfxToggleRow(
             enabled = enabled,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = tokens.colors.onAccent,
+                checkedThumbColor = Color.Black,
                 checkedTrackColor = tokens.colors.accent,
             ),
         )
