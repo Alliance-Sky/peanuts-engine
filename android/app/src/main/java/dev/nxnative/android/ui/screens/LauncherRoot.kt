@@ -1,5 +1,6 @@
 package dev.nxnative.android.ui.screens
 
+import android.app.Activity
 import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
@@ -75,15 +76,15 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.nxnative.android.ui.adaptive.AdaptivePostureState
-import dev.nxnative.android.ui.adaptive.rememberAdaptivePosture
+import dev.nxnative.android.ui.adaptive.rememberAdaptivePostureState
 import dev.nxnative.android.ui.config.LocalUiConfig
-import dev.nxnative.android.ui.ext.UiExtensionRegistry
 import dev.nxnative.android.ui.state.LauncherDestination
 import dev.nxnative.android.ui.state.LauncherUiState
 import dev.nxnative.android.ui.state.LauncherViewModel
@@ -128,7 +129,8 @@ fun LauncherRoot(
     actions: LauncherActions,
 ) {
     val state by viewModel.uiState.collectAsState()
-    val posture = rememberAdaptivePosture()
+    val activity = LocalContext.current as Activity
+    val posture = rememberAdaptivePostureState(activity)
 
     CompositionLocalProvider(LocalUiConfig provides state.config) {
         PeanutsTheme(config = state.config) {
@@ -461,7 +463,7 @@ private fun SingleGameSetupStage(
                     containerColor = tokens.colors.accent,
                     contentColor = Color.Black,
                     disabledContainerColor = tokens.colors.surfaceElevated,
-                    disabledContentColor = tokens.colors.textMuted,
+                    disabledContentColor = tokens.colors.textSecondary.copy(alpha = 0.65f),
                 ),
                 modifier = Modifier
                     .widthIn(max = 520.dp)
@@ -641,7 +643,7 @@ private fun SingleGameBuildingStage(
                                 color = when {
                                     isActive -> tokens.colors.textPrimary
                                     isDone -> tokens.colors.textSecondary
-                                    else -> tokens.colors.textMuted
+                                    else -> tokens.colors.textSecondary.copy(alpha = 0.65f)
                                 },
                                 modifier = Modifier.weight(1f),
                             )
@@ -656,7 +658,7 @@ private fun SingleGameBuildingStage(
                                 Text(
                                     text = "100 %",
                                     style = tokens.telemetrySmallStyle,
-                                    color = tokens.colors.textMuted,
+                                    color = tokens.colors.textSecondary.copy(alpha = 0.65f),
                                 )
                             }
                         }
@@ -957,7 +959,7 @@ private fun SetupItemRow(
                         Text(
                             text = "Optional",
                             style = tokens.telemetrySmallStyle,
-                            color = tokens.colors.textMuted,
+                            color = tokens.colors.textSecondary.copy(alpha = 0.65f),
                         )
                     }
                 }
@@ -1145,11 +1147,6 @@ private fun SettingsWorkspace(
                         }
                     }
 
-                    for (section in UiExtensionRegistry.settingsSections()) {
-                        SettingsSectionCard(title = section.title) {
-                            section.content(state)
-                        }
-                    }
                 }
             }
         }
