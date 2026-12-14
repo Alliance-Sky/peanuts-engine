@@ -2,6 +2,7 @@ package dev.nxnative.android
 
 import android.content.Context
 import dev.peanuts.PeanutsPrefs
+import dev.peanuts.build.ImporterPort
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -94,6 +95,88 @@ object EngineBridge {
         )
     }
 
+
+    @JvmStatic
+    fun cachedIconPath(context: Context, titleId: String?): String {
+        val tid = titleId?.trim()?.uppercase().orEmpty()
+        if (tid.isEmpty()) return ""
+        val f = File(PeanutsPrefs.iconsDir(context.applicationContext), "$tid.png")
+        return if (f.isFile && f.length() > 0L) f.absolutePath else ""
+    }
+
+    @JvmStatic
+    fun ensureGameIcon(context: Context, titleId: String?, sourcePath: String?): String {
+        val appCtx = context.applicationContext
+        val tid = titleId?.trim()?.uppercase().orEmpty()
+        if (tid.isEmpty()) return ""
+        val iconsDir = PeanutsPrefs.iconsDir(appCtx)
+        val outFile = File(iconsDir, "$tid.png")
+        if (outFile.isFile && outFile.length() > 0L) return outFile.absolutePath
+        if (sourcePath.isNullOrBlank()) return ""
+
+        if (!iconsDir.isDirectory && !iconsDir.mkdirs()) return ""
+
+        val candidates = mutableListOf<File>()
+        val nupRef = runCatching { Nup.parse(sourcePath) }.getOrNull()
+        if (nupRef != null && !nupRef.path.isNullOrBlank()) {
+            val rf = File(nupRef.path)
+            if (rf.isFile) candidates.add(rf)
+        }
+        val raw = File(sourcePath)
+        if (raw.isFile) {
+            if (candidates.none { it.absolutePath == raw.absolutePath }) candidates.add(raw)
+        } else if (raw.isDirectory) {
+            val listed = raw.listFiles()?.filter { it.isFile }?.sortedBy { it.name.lowercase() }.orEmpty()
+            for (f in listed) {
+                val n = f.name.lowercase()
+                if (n.endsWith(".nup") || n.endsWith(".nsp") || n.endsWith(".xci") || n.endsWith(".nsz") || n.endsWith(".xcz")) {
+                    candidates.add(f)
+                }
+            }
+        }
+
+        // Prefer .nup embedded icon first (fast, no keys needed)
+        for (f in candidates) {
+            if (!f.name.lowercase().endsWith(".nup")) continue
+            val extracted = runCatching {
+                val meta = Nup.open(f).gameMeta()
+                val bytes = meta?.icon
+                if (bytes != null && bytes.isNotEmpty()) {
+                    val tmp = File(iconsDir, "$tid.png.tmp")
+                    tmp.writeBytes(bytes)
+                    if (tmp.renameTo(outFile) || (outFile.delete() && tmp.renameTo(outFile))) {
+                        outFile.absolutePath
+                    } else {
+                        tmp.delete()
+                        ""
+                    }
+                } else {
+                    ""
+                }
+            }.getOrDefault("")
+            if (extracted.isNotEmpty()) return extracted
+        }
+
+        // Fall back to ImporterPort.icon for NSP/XCI/NSZ/XCZ when prod.keys are available
+        if (ImporterPort.ensureKeys(appCtx)) {
+            for (f in candidates) {
+                val n = f.name.lowercase()
+                if (!(n.endsWith(".nsp") || n.endsWith(".xci") || n.endsWith(".nsz") || n.endsWith(".xcz"))) continue
+                val tmp = File(iconsDir, "$tid.png.tmp")
+                tmp.delete()
+                val rc = runCatching { ImporterPort.get().icon(f.absolutePath, tid, tmp.absolutePath) }.getOrDefault(-1)
+                if (rc == 0 && tmp.isFile && tmp.length() > 0L) {
+                    if (tmp.renameTo(outFile) || (outFile.delete() && tmp.renameTo(outFile))) {
+                        return outFile.absolutePath
+                    }
+                }
+                tmp.delete()
+            }
+        }
+
+        return if (outFile.isFile && outFile.length() > 0L) outFile.absolutePath else ""
+    }
+
     suspend fun loadLibrary(context: Context): List<GameEntry> = withContext(Dispatchers.IO) {
         val appCtx = context.applicationContext
         Game.load(appCtx).map { g ->
@@ -104,7 +187,7 @@ object EngineBridge {
                 !packExists -> GameReadinessStatus.NEEDS_PACK
                 else -> GameReadinessStatus.READY
             }
-            val iconFile = File(PeanutsPrefs.iconsDir(appCtx), "${g.titleId}.png")
+            val resolvedIconPath = ensureGameIcon(appCtx, g.titleId, g.gameDir)
             GameEntry(
                 titleId = g.titleId,
                 name = g.name,
@@ -112,7 +195,7 @@ object EngineBridge {
                 packDir = g.packDir,
                 lastUsedMs = g.used,
                 status = status,
-                iconPath = if (iconFile.isFile) iconFile.absolutePath else "",
+                iconPath = resolvedIconPath,
             )
         }
     }

@@ -82,6 +82,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.nxnative.android.EngineBridge
 import dev.nxnative.android.ui.adaptive.AdaptivePostureState
 import dev.nxnative.android.ui.adaptive.rememberAdaptivePostureState
 import dev.nxnative.android.ui.config.LocalUiConfig
@@ -506,109 +507,113 @@ private fun SingleGameBuildingStage(
         ?: profile?.titleId?.ifBlank { null }
         ?: cfg.targetTitleId
 
-    val iconBitmap by rememberGameIconBitmap(game?.iconPath ?: "", titleId)
+    val iconBitmap by rememberGameIconBitmap(game?.iconPath ?: "", titleId, state.setup.gameFolderPath)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 16.dp),
-        contentAlignment = Alignment.Center,
+            .padding(horizontal = 20.dp, vertical = 20.dp),
+        contentAlignment = Alignment.TopCenter,
     ) {
-        Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = tokens.colors.surface,
-            border = BorderStroke(1.dp, tokens.colors.borderSubtle),
+        Column(
             modifier = Modifier
-                .widthIn(max = 520.dp)
+                .widthIn(max = 560.dp)
                 .fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    GameThumbnail(
-                        bitmap = iconBitmap,
-                        title = title,
-                        size = 56.dp,
-                        cornerRadius = 14.dp,
+                GameThumbnail(
+                    bitmap = iconBitmap,
+                    title = title,
+                    size = 64.dp,
+                    cornerRadius = 16.dp,
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.colors.textPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = tokens.colors.textPrimary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = if (build.isPaused) "Paused" else "Building",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (build.isPaused) tokens.colors.statusWarning else tokens.colors.textSecondary,
-                        )
-                    }
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = if (build.isPaused) "Paused" else "Building",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (build.isPaused) tokens.colors.statusWarning else tokens.colors.textSecondary,
+                    )
                 }
+            }
 
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (build.indeterminate) {
-                        LinearProgressIndicator(
-                            color = tokens.colors.accent,
-                            trackColor = tokens.colors.surfaceElevated,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(3.dp)),
-                        )
-                    } else {
-                        LinearProgressIndicator(
-                            progress = { build.percent / 100f },
-                            color = tokens.colors.accent,
-                            trackColor = tokens.colors.surfaceElevated,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(3.dp)),
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "${build.percent} %",
-                            style = tokens.telemetryStyle,
-                            fontWeight = FontWeight.SemiBold,
-                            color = tokens.colors.accent,
-                        )
-                        Text(
-                            text = when {
-                                build.isPaused -> "Paused"
-                                build.etaText.isNotBlank() -> build.etaText
-                                else -> "Calculating time..."
-                            },
-                            style = tokens.telemetrySmallStyle,
-                            color = tokens.colors.textSecondary,
-                        )
-                    }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (build.indeterminate) {
+                    LinearProgressIndicator(
+                        color = tokens.colors.accent,
+                        trackColor = tokens.colors.surfaceElevated,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp)),
+                    )
+                } else {
+                    LinearProgressIndicator(
+                        progress = { build.percent / 100f },
+                        color = tokens.colors.accent,
+                        trackColor = tokens.colors.surfaceElevated,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp)),
+                    )
                 }
-
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.padding(vertical = 2.dp),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    BUILD_STEP_LABELS.forEachIndexed { index, stepLabel ->
-                        val isDone = index < build.activeStep
-                        val isActive = index == build.activeStep
+                    Text(
+                        text = "${build.percent} %",
+                        style = tokens.telemetryStyle,
+                        fontWeight = FontWeight.SemiBold,
+                        color = tokens.colors.accent,
+                    )
+                    Text(
+                        text = when {
+                            build.isPaused -> "Paused"
+                            build.etaText.isNotBlank() -> build.etaText
+                            else -> "Calculating time..."
+                        },
+                        style = tokens.telemetrySmallStyle,
+                        color = tokens.colors.textSecondary,
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                BUILD_STEP_LABELS.forEachIndexed { index, stepLabel ->
+                    val isDone = index < build.activeStep
+                    val isActive = index == build.activeStep
+                    val rowBorder = when {
+                        isActive -> tokens.colors.accent.copy(alpha = 0.55f)
+                        isDone -> tokens.colors.statusReady.copy(alpha = 0.35f)
+                        else -> tokens.colors.borderSubtle
+                    }
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = tokens.colors.surface,
+                        border = BorderStroke(1.dp, rowBorder),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
                         ) {
                             Box(
                                 modifier = Modifier.size(22.dp),
@@ -619,12 +624,12 @@ private fun SingleGameBuildingStage(
                                         imageVector = Icons.Filled.CheckCircle,
                                         contentDescription = null,
                                         tint = tokens.colors.statusReady,
-                                        modifier = Modifier.size(16.dp),
+                                        modifier = Modifier.size(18.dp),
                                     )
                                     isActive && !build.isPaused -> CircularProgressIndicator(
                                         color = tokens.colors.accent,
                                         strokeWidth = 2.dp,
-                                        modifier = Modifier.size(14.dp),
+                                        modifier = Modifier.size(16.dp),
                                     )
                                     isActive && build.isPaused -> Box(
                                         modifier = Modifier
@@ -632,14 +637,19 @@ private fun SingleGameBuildingStage(
                                             .clip(CircleShape)
                                             .background(tokens.colors.statusWarning),
                                     )
-                                    else -> Spacer(Modifier.size(14.dp))
+                                    else -> Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(tokens.colors.textSecondary.copy(alpha = 0.35f)),
+                                    )
                                 }
                             }
-                            Spacer(Modifier.width(10.dp))
+                            Spacer(Modifier.width(12.dp))
                             Text(
                                 text = stepLabel,
                                 style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = if (isActive) FontWeight.Medium else FontWeight.Normal,
+                                fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
                                 color = when {
                                     isActive -> tokens.colors.textPrimary
                                     isDone -> tokens.colors.textSecondary
@@ -658,45 +668,51 @@ private fun SingleGameBuildingStage(
                                 Text(
                                     text = "100 %",
                                     style = tokens.telemetrySmallStyle,
-                                    color = tokens.colors.textSecondary.copy(alpha = 0.65f),
+                                    color = tokens.colors.statusReady,
                                 )
                             }
                         }
                     }
                 }
+            }
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.padding(top = 4.dp),
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+            ) {
+                FilledTonalButton(
+                    onClick = {
+                        if (build.isPaused) actions.onResumeBuild() else actions.onPauseBuild()
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = tokens.colors.surfaceElevated,
+                        contentColor = tokens.colors.textPrimary,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(50.dp),
                 ) {
-                    FilledTonalButton(
-                        onClick = {
-                            if (build.isPaused) actions.onResumeBuild() else actions.onPauseBuild()
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = tokens.colors.surfaceElevated,
-                            contentColor = tokens.colors.textPrimary,
-                        ),
-                        modifier = Modifier.height(46.dp),
-                    ) {
-                        Text(
-                            text = if (build.isPaused) "Resume" else "Pause",
-                            fontWeight = FontWeight.Medium,
-                        )
-                    }
+                    Text(
+                        text = if (build.isPaused) "Resume" else "Pause",
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
 
-                    OutlinedButton(
-                        onClick = actions::onStopBuild,
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, tokens.colors.borderSubtle),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = tokens.colors.textPrimary,
-                        ),
-                        modifier = Modifier.height(46.dp),
-                    ) {
-                        Text("Stop", fontWeight = FontWeight.Medium)
-                    }
+                OutlinedButton(
+                    onClick = actions::onStopBuild,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, tokens.colors.borderSubtle),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = tokens.colors.textPrimary,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(50.dp),
+                ) {
+                    Text("Stop", fontWeight = FontWeight.Medium)
                 }
             }
         }
@@ -722,22 +738,21 @@ private fun SingleGameReadyStage(
         ?: profile?.titleId?.ifBlank { null }
         ?: cfg.targetTitleId
 
-    val iconBitmap by rememberGameIconBitmap(game?.iconPath ?: "", titleId)
-    val coverSize = if (posture.isDualPaneRecommended) 180.dp else 230.dp
+    val iconBitmap by rememberGameIconBitmap(game?.iconPath ?: "", titleId, game?.gameDir ?: "")
+    val coverSize = if (posture.isDualPaneRecommended) 190.dp else 250.dp
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 20.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Column(
             modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
+                .widthIn(max = 460.dp)
+                .fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
         ) {
             Box(contentAlignment = Alignment.TopEnd) {
                 GameThumbnail(
@@ -809,65 +824,72 @@ private fun SingleGameReadyStage(
                     )
                 }
             }
-        }
 
-        Row(
-            modifier = Modifier
-                .widthIn(max = 520.dp)
-                .fillMaxWidth()
-                .padding(top = 12.dp, bottom = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Button(
-                onClick = {
-                    if (game != null) {
-                        actions.onPlayGame(game.titleId, game.name, game.gameDir, game.packDir)
-                    }
-                },
-                enabled = game != null,
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = tokens.colors.accent,
-                    contentColor = Color.Black,
-                ),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(54.dp),
-            ) {
-                Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Play", fontWeight = FontWeight.SemiBold)
-            }
+            Spacer(Modifier.height(24.dp))
 
-            FilledTonalButton(
-                onClick = onOpenSettings,
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = tokens.colors.surfaceElevated,
-                    contentColor = tokens.colors.textPrimary,
-                ),
-                modifier = Modifier
-                    .weight(1f)
-                    .height(54.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Icon(Icons.Filled.Settings, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("Settings", fontWeight = FontWeight.Medium)
+                Button(
+                    onClick = {
+                        if (game != null) {
+                            actions.onPlayGame(game.titleId, game.name, game.gameDir, game.packDir)
+                        }
+                    },
+                    enabled = game != null,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = tokens.colors.accent,
+                        contentColor = Color.Black,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(54.dp),
+                ) {
+                    Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Play", fontWeight = FontWeight.SemiBold)
+                }
+
+                FilledTonalButton(
+                    onClick = onOpenSettings,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = tokens.colors.surfaceElevated,
+                        contentColor = tokens.colors.textPrimary,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(54.dp),
+                ) {
+                    Icon(Icons.Filled.Settings, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Settings", fontWeight = FontWeight.Medium)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun rememberGameIconBitmap(iconPath: String, titleId: String) =
-    produceState<ImageBitmap?>(initialValue = null, iconPath, titleId) {
+private fun rememberGameIconBitmap(iconPath: String, titleId: String, sourcePath: String = ""): androidx.compose.runtime.State<ImageBitmap?> {
+    val ctx = LocalContext.current.applicationContext
+    return produceState<ImageBitmap?>(initialValue = null, iconPath, titleId, sourcePath) {
         value = withContext(Dispatchers.IO) {
-            if (iconPath.isBlank()) return@withContext null
-            val f = File(iconPath)
+            val resolved = when {
+                iconPath.isNotBlank() && File(iconPath).isFile -> iconPath
+                else -> EngineBridge.cachedIconPath(ctx, titleId).ifBlank {
+                    EngineBridge.ensureGameIcon(ctx, titleId, sourcePath)
+                }
+            }
+            if (resolved.isBlank()) return@withContext null
+            val f = File(resolved)
             if (!f.isFile) return@withContext null
             runCatching { BitmapFactory.decodeFile(f.absolutePath)?.asImageBitmap() }.getOrNull()
         }
     }
+}
 
 @Composable
 private fun GameThumbnail(
@@ -1146,7 +1168,6 @@ private fun SettingsWorkspace(
                             Text("Install Turnip / Vulkan Driver (.zip)")
                         }
                     }
-
                 }
             }
         }
