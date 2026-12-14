@@ -505,7 +505,7 @@ private fun LibraryGridPane(
                 contentPadding = contentPadding,
                 actions = actions,
                 message = if (state.searchQuery.isNotBlank()) {
-                    "No games match "${state.searchQuery}"."
+                    "No games match '${state.searchQuery}'."
                 } else {
                     "Add a Switch game folder or dump to start playing."
                 },
