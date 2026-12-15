@@ -886,58 +886,76 @@ fun GpuDriverSettingsScreen(
                         )
                     }
 
-                    onlineDrivers.take(20).forEachIndexed { idx, asset ->
-                        if (idx > 0) GfxDivider()
-                        val isInstallingThis = installingAssetName == asset.assetName
-                        val sizeMb = if (asset.sizeBytes > 0) {
-                            String.format(java.util.Locale.US, "%.1f MB", asset.sizeBytes / (1024.0 * 1024.0))
-                        } else {
-                            ""
+                    val releaseGroups = onlineDrivers.take(40).groupBy { it.repoName to it.releaseTag }.entries.toList()
+                    releaseGroups.forEachIndexed { relIdx, (relKey, relAssets) ->
+                        if (relIdx > 0) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(vertical = 8.dp),
+                                thickness = 1.dp,
+                                color = tokens.colors.borderSubtle,
+                            )
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                                Text(
-                                    text = asset.assetName,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = tokens.colors.textPrimary,
-                                )
-                                Text(
-                                    text = listOf(asset.repoName, asset.releaseTag, sizeMb)
-                                        .filter { it.isNotBlank() }
-                                        .joinToString(" · "),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = tokens.colors.textSecondary,
-                                )
+                        Text(
+                            text = listOf(relKey.first, relKey.second)
+                                .filter { it.isNotBlank() }
+                                .joinToString(" · "),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = tokens.colors.accent,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(top = 2.dp, bottom = 4.dp),
+                        )
+                        relAssets.forEach { asset ->
+                            val isInstallingThis = installingAssetName == asset.assetName
+                            val sizeMb = if (asset.sizeBytes > 0) {
+                                String.format(java.util.Locale.US, "%.1f MB", asset.sizeBytes / (1024.0 * 1024.0))
+                            } else {
+                                ""
                             }
-                            OutlinedButton(
-                                enabled = installingAssetName == null,
-                                onClick = {
-                                    scope.launch {
-                                        installingAssetName = asset.assetName
-                                        statusMessage = "Downloading ${asset.assetName}…"
-                                        val res = GraphicsBridge.downloadAndInstallDriver(context, titleId, asset)
-                                        installingAssetName = null
-                                        res.onSuccess { installedLabel ->
-                                            statusMessage = "Installed and selected: $installedLabel"
-                                            reload()
-                                        }.onFailure { err ->
-                                            statusMessage = "Install failed: ${err.message}"
-                                        }
-                                    }
-                                },
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
-                                if (isInstallingThis) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(16.dp),
-                                        strokeWidth = 2.dp,
-                                        color = tokens.colors.accent,
+                                Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                    Text(
+                                        text = asset.assetName,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = tokens.colors.textPrimary,
                                     )
-                                } else {
-                                    Text("Install")
+                                    if (sizeMb.isNotBlank()) {
+                                        Text(
+                                            text = sizeMb,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = tokens.colors.textSecondary,
+                                        )
+                                    }
+                                }
+                                OutlinedButton(
+                                    enabled = installingAssetName == null,
+                                    onClick = {
+                                        scope.launch {
+                                            installingAssetName = asset.assetName
+                                            statusMessage = "Downloading ${asset.assetName}…"
+                                            val res = GraphicsBridge.downloadAndInstallDriver(context, titleId, asset)
+                                            installingAssetName = null
+                                            res.onSuccess { installedLabel ->
+                                                statusMessage = "Installed and selected: $installedLabel"
+                                                reload()
+                                            }.onFailure { err ->
+                                                statusMessage = "Install failed: ${err.message}"
+                                            }
+                                        }
+                                    },
+                                ) {
+                                    if (isInstallingThis) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                            color = tokens.colors.accent,
+                                        )
+                                    } else {
+                                        Text("Install")
+                                    }
                                 }
                             }
                         }

@@ -132,13 +132,18 @@ object GraphicsBridge {
 
     val ONLINE_DRIVER_REPOS = listOf(
         "Alliance-Sky/turnip-peanuts-native",
-        "K11MCH1/AdrenoToolsDrivers",
-        "Weab-chan/freedreno_turnip-CI",
         "MrPurple666/purple-turnip",
+        "K11MCH1/AdrenoToolsDrivers",
+        "whitebelyash/freedreno_turnip-CI",
+        "Weab-chan/freedreno_turnip-CI",
+        "crueter/GameHub-8Elite-Drivers",
+        "StevenMXZ/Adreno-Tools-Drivers",
     )
 
     fun repoDisplayName(repo: String): String = when (repo) {
         "Alliance-Sky/turnip-peanuts-native" -> "Peanuts Turnip"
+        "MrPurple666/purple-turnip" -> "MrPurple"
+        "crueter/GameHub-8Elite-Drivers" -> "8 Elite (crueter)"
         else -> repo.substringBefore("/")
     }
 
@@ -520,7 +525,8 @@ object GraphicsBridge {
             var lastErr: Exception? = null
             for (repo in repos) {
                 try {
-                    val url = URL("https://api.github.com/repos/$repo/releases?per_page=8")
+                    val perPage = if (repoFilter.isNullOrBlank()) 5 else 10
+                    val url = URL("https://api.github.com/repos/$repo/releases?per_page=$perPage")
                     val conn = (url.openConnection() as HttpURLConnection).apply {
                         connectTimeout = 10_000
                         readTimeout = 12_000
