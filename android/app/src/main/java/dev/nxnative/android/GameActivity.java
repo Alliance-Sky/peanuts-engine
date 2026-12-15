@@ -241,15 +241,134 @@ public final class GameActivity extends androidx.activity.ComponentActivity impl
     // PEANUTS begin: show the cold pipeline build while the native host waits to start the game.
     private final Runnable prewarmPoll = this::prewarmTick;
     private boolean prewarming;
+    private FrameLayout prewarmCover;
+    private android.widget.ProgressBar prewarmBar;
+    private TextView prewarmPctView, prewarmCountView;
+
+    private void showPrewarmCover(int done, int total) {
+        if (rootView == null) return;
+        float dp = getResources().getDisplayMetrics().density;
+        if (prewarmCover == null) {
+            prewarmCover = new FrameLayout(this);
+            prewarmCover.setBackgroundColor(0xF50C0F14);
+            prewarmCover.setClickable(true);
+            prewarmCover.setFocusable(true);
+
+            android.widget.LinearLayout card = new android.widget.LinearLayout(this);
+            card.setOrientation(android.widget.LinearLayout.VERTICAL);
+            int padH = Math.round(24 * dp), padV = Math.round(22 * dp);
+            card.setPadding(padH, padV, padH, padV);
+            android.graphics.drawable.GradientDrawable cardBg = new android.graphics.drawable.GradientDrawable();
+            cardBg.setColor(0xFF151A22);
+            cardBg.setCornerRadius(18 * dp);
+            cardBg.setStroke(Math.max(1, Math.round(dp)), 0xFF283142);
+            card.setBackground(cardBg);
+
+            String gameName = getIntent() != null ? getIntent().getStringExtra("name") : null;
+            if (gameName == null || gameName.trim().isEmpty()) gameName = "Peanuts Engine";
+            TextView gameTv = new TextView(this);
+            gameTv.setText(gameName);
+            gameTv.setTextColor(0xFFF3F5F8);
+            gameTv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 17);
+            gameTv.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            gameTv.setMaxLines(1);
+            gameTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            card.addView(gameTv);
+
+            TextView titleTv = new TextView(this);
+            titleTv.setText("Preparing Shaders");
+            titleTv.setTextColor(0xFFF5B74B);
+            titleTv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);
+            titleTv.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            android.widget.LinearLayout.LayoutParams tlp = new android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+            tlp.topMargin = Math.round(4 * dp);
+            card.addView(titleTv, tlp);
+
+            GpuDriver.Info drv = GpuDriver.selected(this, titleId());
+            String drvLabel = (drv == null) ? "System GPU Driver" : drv.label();
+            TextView subTv = new TextView(this);
+            subTv.setText("Compiling graphics pipeline cache for " + drvLabel + " (first run on this driver)");
+            subTv.setTextColor(0xFF9AA4B2);
+            subTv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12);
+            android.widget.LinearLayout.LayoutParams slp = new android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+            slp.topMargin = Math.round(6 * dp);
+            card.addView(subTv, slp);
+
+            prewarmBar = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+            prewarmBar.setMax(1000);
+            prewarmBar.setIndeterminate(false);
+            prewarmBar.setProgressTintList(android.content.res.ColorStateList.valueOf(0xFFF5B74B));
+            prewarmBar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFF263042));
+            android.widget.LinearLayout.LayoutParams blp = new android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT, Math.round(8 * dp));
+            blp.topMargin = Math.round(16 * dp);
+            card.addView(prewarmBar, blp);
+
+            android.widget.LinearLayout statsRow = new android.widget.LinearLayout(this);
+            statsRow.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+            android.widget.LinearLayout.LayoutParams rlp = new android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+            rlp.topMargin = Math.round(10 * dp);
+
+            prewarmPctView = new TextView(this);
+            prewarmPctView.setTextColor(0xFFF5B74B);
+            prewarmPctView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13);
+            prewarmPctView.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            statsRow.addView(prewarmPctView, new android.widget.LinearLayout.LayoutParams(0,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+            prewarmCountView = new TextView(this);
+            prewarmCountView.setTextColor(0xFF9AA4B2);
+            prewarmCountView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12);
+            prewarmCountView.setGravity(Gravity.END);
+            statsRow.addView(prewarmCountView);
+            card.addView(statsRow, rlp);
+
+            int screenW = getResources().getDisplayMetrics().widthPixels;
+            int cardW = Math.min(Math.round(420 * dp), Math.round(screenW * 0.88f));
+            FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(cardW, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+            prewarmCover.addView(card, clp);
+
+            rootView.addView(prewarmCover, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        }
+
+        int pct = total > 0 ? Math.max(0, Math.min(100, Math.round(done * 100f / total))) : 0;
+        if (prewarmBar != null) {
+            prewarmBar.setIndeterminate(total <= 0);
+            if (total > 0) prewarmBar.setProgress(Math.max(0, Math.min(1000, Math.round(done * 1000f / total))));
+        }
+        if (prewarmPctView != null) prewarmPctView.setText(total > 0 ? (pct + " %") : "Starting…");
+        if (prewarmCountView != null) prewarmCountView.setText(total > 0 ? (done + " / " + total + " pipelines") : "");
+    }
+
+    private void hidePrewarmCover() {
+        if (prewarmCover != null && rootView != null) {
+            rootView.removeView(prewarmCover);
+        }
+        prewarmCover = null;
+        prewarmBar = null;
+        prewarmPctView = null;
+        prewarmCountView = null;
+    }
 
     private void prewarmTick() {
         ui.removeCallbacks(prewarmPoll);
         long progress = Native.prewarmProgress();
-        if (progress == 0) { prewarming = false; return; }
+        if (progress == 0) {
+            prewarming = false;
+            hidePrewarmCover();
+            return;
+        }
         if (progress > 0) {
             prewarming = true;
             int total = (int) (progress >>> 32), done = (int) progress;
-            overlay.setText("Preparing shaders: " + done + " / " + total);
+            showPrewarmCover(done, total);
         }
         ui.postDelayed(prewarmPoll, 150);
     }
