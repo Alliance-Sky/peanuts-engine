@@ -1,0 +1,1489 @@
+package dev.nxnative.android.ui.screens
+
+import androidx.compose.ui.focus.onFocusChanged
+import android.app.Activity
+import android.graphics.BitmapFactory
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Gamepad
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.produceState
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import dev.nxnative.android.EngineBridge
+import dev.nxnative.android.ui.adaptive.AdaptivePostureState
+import dev.nxnative.android.ui.adaptive.rememberAdaptivePostureState
+import dev.nxnative.android.ui.config.LocalUiConfig
+import dev.nxnative.android.ui.state.LauncherDestination
+import dev.nxnative.android.ui.state.LauncherUiState
+import dev.nxnative.android.ui.state.LauncherViewModel
+import dev.nxnative.android.ui.theme.LocalPeanutsTheme
+import dev.nxnative.android.ui.theme.PeanutsTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+
+interface LauncherActions {
+    fun onAllowFilesAccess()
+    fun onSelectProdKeys()
+    fun onSelectFirmware()
+    fun onSelectGameFolder()
+    fun onSelectUpdateFolder()
+    fun onSelectDlcFolder()
+    fun onSetupAndBuild()
+    fun onPauseBuild()
+    fun onResumeBuild()
+    fun onStopBuild()
+    fun onPlayGame(titleId: String, name: String, gameDir: String, packDir: String)
+    fun onInstallDriverZip()
+    fun onImportSaveZip()
+    fun onImportAmiiboFile()
+    fun onImportCheatsFile()
+    fun onImportModZip()
+    fun onImportPackZip()
+    fun onImportPackFolder()
+    fun onPickLsfgDll()
+}
+
+private enum class SingleGameStage {
+    SETUP,
+    BUILDING,
+    READY,
+}
+
+private val BUILD_STEP_LABELS = listOf(
+    "Importing the game",
+    "Converting the game's code",
+    "Finding the shaders",
+    "Making shaders for this phone",
+    "Finishing up",
+)
+
+@Composable
+fun LauncherRoot(
+    viewModel: LauncherViewModel,
+    actions: LauncherActions,
+) {
+    val state by viewModel.uiState.collectAsState()
+    val activity = LocalContext.current as Activity
+    val posture = rememberAdaptivePostureState(activity)
+    var settingsRoute by rememberSaveable { mutableStateOf(SettingsRoute.HUB) }
+    var graphicsRefreshTick by remember { mutableIntStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(state.destination) {
+        if (state.destination != LauncherDestination.SETTINGS) settingsRoute = SettingsRoute.HUB
+    }
+    androidx.compose.runtime.LaunchedEffect(state.settings) {
+        graphicsRefreshTick++
+    }
+
+    val canNavigateBack = when {
+        state.destination == LauncherDestination.SETTINGS -> true
+        state.destination == LauncherDestination.SETUP &&
+            state.forceSetupScreen &&
+            state.isReadyToPlay &&
+            !state.buildProgress.isBuilding &&
+            !state.buildProgress.isPaused -> true
+        else -> false
+    }
+
+    val navEventState = rememberNavigationEventState(currentInfo = NavigationEventInfo.None)
+    NavigationBackHandler(
+        state = navEventState,
+        isBackEnabled = canNavigateBack,
+        onBackCompleted = {
+            when {
+                state.destination == LauncherDestination.SETTINGS -> {
+                    val parent = settingsRoute.parent()
+                    if (parent != null) {
+                        settingsRoute = parent
+                    } else if (state.isReadyToPlay) {
+                        viewModel.returnToReadyScreen()
+                    } else {
+                        viewModel.selectDestination(LauncherDestination.SETUP)
+                    }
+                }
+                state.forceSetupScreen && state.isReadyToPlay -> {
+                    settingsRoute = SettingsRoute.SETUP_FILES
+                    viewModel.selectDestination(LauncherDestination.SETTINGS)
+                }
+            }
+        },
+    )
+
+    CompositionLocalProvider(LocalUiConfig provides state.config) {
+        PeanutsTheme(config = state.config) {
+            val tokens = LocalPeanutsTheme.current
+
+            Scaffold(
+                containerColor = tokens.colors.canvas,
+                contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            ) { innerPadding ->
+                AnimatedContent(
+                    targetState = state.destination,
+                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                    label = "destination_switch",
+                ) { dest ->
+                    when (dest) {
+                        LauncherDestination.SETUP -> SingleGameFlowWorkspace(
+                            state = state,
+                            posture = posture,
+                            contentPadding = innerPadding,
+                            onRefresh = viewModel::refresh,
+                            onOpenSettings = { viewModel.selectDestination(LauncherDestination.SETTINGS) },
+                            actions = actions,
+                        )
+                    LauncherDestination.SETTINGS -> {
+                        val activeTitleId = state.installedGame?.titleId
+                            ?: state.activeProfile?.titleId
+                            ?: state.config.targetTitleId
+                            ?: ""
+                        val exitSettings = {
+                            settingsRoute = SettingsRoute.HUB
+                            if (state.isReadyToPlay) {
+                                viewModel.returnToReadyScreen()
+                            } else {
+                                viewModel.selectDestination(LauncherDestination.SETUP)
+                            }
+                        }
+                        when (settingsRoute) {
+                            SettingsRoute.HUB -> SettingsHubScreen(
+                                contentPadding = innerPadding,
+                                onBack = exitSettings,
+                                onSelectCategory = { settingsRoute = it },
+                            )
+                            SettingsRoute.GRAPHICS -> GraphicsSettingsScreen(
+                                titleId = activeTitleId,
+                                refreshTick = graphicsRefreshTick,
+                                contentPadding = innerPadding,
+                                onBack = { settingsRoute = SettingsRoute.HUB },
+                                onOpenGpuDriver = { settingsRoute = SettingsRoute.GRAPHICS_DRIVER },
+                                onOpenOverlay = { settingsRoute = SettingsRoute.GRAPHICS_OVERLAY },
+                                onPickLsfgDll = actions::onPickLsfgDll,
+                            )
+                            SettingsRoute.GRAPHICS_DRIVER -> GpuDriverSettingsScreen(
+                                titleId = activeTitleId,
+                                refreshTick = graphicsRefreshTick,
+                                contentPadding = innerPadding,
+                                onBack = { settingsRoute = SettingsRoute.GRAPHICS },
+                                onInstallLocalZip = actions::onInstallDriverZip,
+                                onDriversChanged = {
+                                    graphicsRefreshTick++
+                                    viewModel.refresh()
+                                },
+                            )
+                            SettingsRoute.GRAPHICS_OVERLAY -> OverlaySettingsScreen(
+                                titleId = activeTitleId,
+                                refreshTick = graphicsRefreshTick,
+                                contentPadding = innerPadding,
+                                onBack = { settingsRoute = SettingsRoute.GRAPHICS },
+                            )
+                            SettingsRoute.CONTROLS -> ControlsSettingsScreen(
+                                titleId = activeTitleId,
+                                refreshTick = graphicsRefreshTick,
+                                contentPadding = innerPadding,
+                                onBack = { settingsRoute = SettingsRoute.HUB },
+                                onOpenTouchControls = { settingsRoute = SettingsRoute.CONTROLS_TOUCH },
+                                onOpenPhysicalControllers = { settingsRoute = SettingsRoute.CONTROLS_PAD },
+                            )
+                            SettingsRoute.CONTROLS_TOUCH -> TouchControlsSettingsScreen(
+                                titleId = activeTitleId,
+                                refreshTick = graphicsRefreshTick,
+                                contentPadding = innerPadding,
+                                onBack = { settingsRoute = SettingsRoute.CONTROLS },
+                            )
+                            SettingsRoute.CONTROLS_PAD -> PhysicalControllersSettingsScreen(
+                                titleId = activeTitleId,
+                                refreshTick = graphicsRefreshTick,
+                                contentPadding = innerPadding,
+                                onBack = { settingsRoute = SettingsRoute.CONTROLS },
+                            )
+                            SettingsRoute.SYSTEM_AUDIO -> SystemSettingsScreen(
+                                titleId = activeTitleId,
+                                refreshTick = graphicsRefreshTick,
+                                contentPadding = innerPadding,
+                                onBack = { settingsRoute = SettingsRoute.HUB },
+                            )
+                            SettingsRoute.MODS -> ModsSettingsScreen(
+                                titleId = activeTitleId,
+                                refreshTick = graphicsRefreshTick,
+                                contentPadding = innerPadding,
+                                onBack = { settingsRoute = SettingsRoute.HUB },
+                                onImportModZip = actions::onImportModZip,
+                            )
+                            SettingsRoute.CHEATS -> CheatsSettingsScreen(
+                                titleId = activeTitleId,
+                                refreshTick = graphicsRefreshTick,
+                                contentPadding = innerPadding,
+                                onBack = { settingsRoute = SettingsRoute.HUB },
+                                onImportCheatsFile = actions::onImportCheatsFile,
+                            )
+                            SettingsRoute.AMIIBO -> AmiiboSettingsScreen(
+                                titleId = activeTitleId,
+                                refreshTick = graphicsRefreshTick,
+                                contentPadding = innerPadding,
+                                onBack = { settingsRoute = SettingsRoute.HUB },
+                                onImportAmiiboFile = actions::onImportAmiiboFile,
+                            )
+                            SettingsRoute.USERS_SAVES -> UsersSavesSettingsScreen(
+                                titleId = activeTitleId,
+                                refreshTick = graphicsRefreshTick,
+                                contentPadding = innerPadding,
+                                onBack = { settingsRoute = SettingsRoute.HUB },
+                                onImportSaveZip = actions::onImportSaveZip,
+                            )
+                            SettingsRoute.SETUP_FILES -> GameSetupFilesSettingsScreen(
+                                titleId = activeTitleId,
+                                refreshTick = graphicsRefreshTick,
+                                contentPadding = innerPadding,
+                                onBack = { settingsRoute = SettingsRoute.HUB },
+                                onOpenSetup = { viewModel.openSetupFromSettings() },
+                            )
+                        }
+                    }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SingleGameFlowWorkspace(
+    state: LauncherUiState,
+    posture: AdaptivePostureState,
+    contentPadding: PaddingValues,
+    onRefresh: () -> Unit,
+    onOpenSettings: () -> Unit,
+    actions: LauncherActions,
+) {
+    val tokens = LocalPeanutsTheme.current
+    val cfg = LocalUiConfig.current
+
+    val stage = when {
+        state.buildProgress.isBuilding || state.buildProgress.isPaused -> SingleGameStage.BUILDING
+        state.isReadyToPlay && !state.forceSetupScreen -> SingleGameStage.READY
+        else -> SingleGameStage.SETUP
+    }
+
+    val topBarInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+    ) {
+        TopAppBar(
+            windowInsets = topBarInsets,
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = tokens.colors.canvas,
+                titleContentColor = tokens.colors.textPrimary,
+            ),
+            navigationIcon = {
+                if (stage == SingleGameStage.SETUP && state.forceSetupScreen && state.isReadyToPlay) {
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to Settings")
+                    }
+                }
+            },
+            title = {
+                Column {
+                    Text(
+                        text = cfg.brand.appName,
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (cfg.brand.subtitle.isNotBlank()) {
+                        Text(
+                            text = cfg.brand.subtitle,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = tokens.colors.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            },
+            actions = {
+                if (posture.hasSecondaryDeviceDisplay || posture.isTvConnected) {
+                    DisplayBadge(
+                        label = if (posture.isTvConnected) "TV" else "DUAL",
+                        color = tokens.colors.statusReady,
+                    )
+                }
+                if (stage == SingleGameStage.SETUP) {
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(Icons.Filled.Settings, contentDescription = "Settings")
+                    }
+                }
+            },
+        )
+
+        if (state.isLoading) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = tokens.colors.accent)
+            }
+            return
+        }
+
+        val bottomInset = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)
+
+        AnimatedContent(
+            targetState = stage,
+            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            label = "single_game_stage",
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(bottomInset),
+        ) { activeStage ->
+            when (activeStage) {
+                SingleGameStage.SETUP -> SingleGameSetupStage(
+                    state = state,
+                    actions = actions,
+                )
+                SingleGameStage.BUILDING -> SingleGameBuildingStage(
+                    state = state,
+                    actions = actions,
+                )
+                SingleGameStage.READY -> SingleGameReadyStage(
+                    state = state,
+                    posture = posture,
+                    onOpenSettings = onOpenSettings,
+                    actions = actions,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SingleGameSetupStage(
+    state: LauncherUiState,
+    actions: LauncherActions,
+) {
+    val tokens = LocalPeanutsTheme.current
+    val setup = state.setup
+    val build = state.buildProgress
+    val profile = state.activeProfile
+
+    val updateSubtitle = when {
+        setup.updateError.isNotBlank() -> setup.updateError
+        setup.updateFolderLabel.isNotBlank() -> setup.updateFolderLabel
+        setup.gameIsNupOrDump -> "Not needed (included in NUP / unpacked dump)"
+        setup.gameIncludesSupportedUpdate -> "Bundled update already detected in game file"
+        state.updateRequired && profile != null && profile.supportedVersionsLabel.isNotBlank() ->
+            "Required: v${profile.supportedVersionsLabel}"
+        state.updateRequired -> "Required for this game profile"
+        else -> "Optional game update folder (NSP / XCI)"
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .widthIn(max = 680.dp)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            if (profile != null && profile.name.isNotBlank()) {
+                val targetDetail = buildString {
+                    append("Target: ")
+                    append(profile.name)
+                    if (state.updateRequired && profile.supportedVersionsLabel.isNotBlank()) {
+                        append("  •  Update v")
+                        append(profile.supportedVersionsLabel)
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = tokens.colors.surfaceElevated,
+                    border = BorderStroke(1.dp, tokens.colors.accent.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = targetDetail,
+                        style = tokens.telemetrySmallStyle,
+                        color = tokens.colors.accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    )
+                }
+            }
+
+            SetupItemRow(
+                icon = Icons.Filled.Security,
+                title = "Allow Files Access",
+                subtitle = if (setup.hasAllFilesAccess) {
+                    "Storage permission granted"
+                } else {
+                    "Required to read keys, firmware, and game folders"
+                },
+                completed = setup.hasAllFilesAccess,
+                required = true,
+                onClick = actions::onAllowFilesAccess,
+            )
+
+            SetupItemRow(
+                icon = Icons.Filled.Key,
+                title = "Select Prod Keys",
+                subtitle = setup.keysError.ifBlank {
+                    when {
+                        setup.hasProdKeys && setup.prodKeysLabel.isNotBlank() -> setup.prodKeysLabel
+                        setup.hasProdKeys -> "prod.keys verified"
+                        else -> "Select Switch prod.keys text file"
+                    }
+                },
+                completed = setup.hasProdKeys,
+                isError = setup.keysError.isNotBlank(),
+                required = !setup.gameIsNupOrDump,
+                onClick = actions::onSelectProdKeys,
+            )
+
+            SetupItemRow(
+                icon = Icons.Filled.SystemUpdate,
+                title = "Select Firmware",
+                subtitle = setup.firmwareError.ifBlank {
+                    when {
+                        setup.hasFirmware && setup.firmwareLabel.isNotBlank() -> setup.firmwareLabel
+                        setup.hasFirmware -> "Firmware shared fonts verified"
+                        else -> "Select Switch firmware .zip archive"
+                    }
+                },
+                completed = setup.hasFirmware,
+                isError = setup.firmwareError.isNotBlank(),
+                required = profile?.requiresFirmwareFonts == true,
+                onClick = actions::onSelectFirmware,
+            )
+
+            SetupItemRow(
+                icon = Icons.Filled.FolderOpen,
+                title = "Select Game Folder",
+                subtitle = setup.gameError.ifBlank {
+                    setup.gameFolderLabel.ifBlank {
+                        if (profile != null && profile.titleId.isNotBlank()) {
+                            "Folder containing ${profile.name} (${profile.titleId})"
+                        } else {
+                            "Folder containing NSP, XCI, NUP, or unpacked dump"
+                        }
+                    }
+                },
+                completed = setup.gameFolderPath.isNotBlank() && setup.gameError.isBlank(),
+                isError = setup.gameError.isNotBlank(),
+                required = true,
+                onClick = actions::onSelectGameFolder,
+            )
+
+            SetupItemRow(
+                icon = Icons.Filled.FolderOpen,
+                title = "Select Update Folder",
+                subtitle = updateSubtitle,
+                completed = (setup.updateFolderPath.isNotBlank() && setup.updateError.isBlank()) ||
+                    setup.gameIncludesSupportedUpdate ||
+                    setup.gameIsNupOrDump,
+                isError = setup.updateError.isNotBlank(),
+                required = state.updateRequired,
+                onClick = actions::onSelectUpdateFolder,
+            )
+
+            SetupItemRow(
+                icon = Icons.Filled.FolderOpen,
+                title = "Select DLC Folder",
+                subtitle = setup.dlcError.ifBlank {
+                    when {
+                        setup.dlcFolderLabel.isNotBlank() -> setup.dlcFolderLabel
+                        setup.dlcCount > 0 -> "${setup.dlcCount} DLC file(s) verified"
+                        else -> "Optional folder containing DLC NSPs"
+                    }
+                },
+                completed = setup.dlcFolderPath.isNotBlank() && setup.dlcError.isBlank(),
+                isError = setup.dlcError.isNotBlank(),
+                required = false,
+                onClick = actions::onSelectDlcFolder,
+            )
+
+            var showPackImportDialog by remember { mutableStateOf(false) }
+
+            SetupItemRow(
+                icon = Icons.Filled.FolderOpen,
+                title = "Import Pack (Optional)",
+                subtitle = setup.packError.ifBlank {
+                    when {
+                        setup.packLabel.isNotBlank() -> setup.packLabel
+                        else -> "Import a pre-built pack (.zip or folder) to skip building shaders"
+                    }
+                },
+                completed = setup.packPath.isNotBlank() && setup.packError.isBlank(),
+                isError = setup.packError.isNotBlank(),
+                required = false,
+                onClick = { showPackImportDialog = true },
+            )
+
+            if (showPackImportDialog) {
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { showPackImportDialog = false },
+                    title = { Text("Import Pre-Built Pack") },
+                    text = {
+                        Text(
+                            "Import an exported pack (.zip) or extracted pack folder for this game to skip shader compilation. You still need your Game Folder for game data.",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    },
+                    confirmButton = {
+                        androidx.compose.material3.TextButton(
+                            onClick = {
+                                showPackImportDialog = false
+                                actions.onImportPackZip()
+                            },
+                        ) {
+                            Text("Select Pack .zip")
+                        }
+                    },
+                    dismissButton = {
+                        androidx.compose.material3.TextButton(
+                            onClick = {
+                                showPackImportDialog = false
+                                actions.onImportPackFolder()
+                            },
+                        ) {
+                            Text("Select Pack Folder")
+                        }
+                    },
+                )
+            }
+
+            if (build.isError && build.statusText.isNotBlank()) {
+                Surface(
+                    shape = MaterialTheme.shapes.medium,
+                    color = tokens.colors.statusError.copy(alpha = 0.12f),
+                    border = BorderStroke(1.dp, tokens.colors.statusError.copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = build.statusText,
+                        style = tokens.telemetrySmallStyle,
+                        color = tokens.colors.statusError,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp, bottom = 14.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Button(
+                onClick = actions::onSetupAndBuild,
+                enabled = state.canStartBuild,
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = tokens.colors.accent,
+                    contentColor = Color.Black,
+                    disabledContainerColor = tokens.colors.surfaceElevated,
+                    disabledContentColor = tokens.colors.textSecondary.copy(alpha = 0.65f),
+                ),
+                modifier = Modifier
+                    .widthIn(max = 520.dp)
+                    .fillMaxWidth()
+                    .height(54.dp),
+            ) {
+                if (setup.isVerifying) {
+                    CircularProgressIndicator(
+                        color = tokens.colors.accent,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(setup.verifyingLabel.ifBlank { "Verifying..." }, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                } else {
+                    Icon(Icons.Filled.Build, contentDescription = null)
+                    Spacer(Modifier.width(10.dp))
+                    Text("Setup and Build", fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SingleGameBuildingStage(
+    state: LauncherUiState,
+    actions: LauncherActions,
+) {
+    val tokens = LocalPeanutsTheme.current
+    val cfg = LocalUiConfig.current
+    val build = state.buildProgress
+    val profile = state.activeProfile
+    val game = state.installedGame
+
+    val title = game?.name?.ifBlank { null }
+        ?: profile?.name?.ifBlank { null }
+        ?: cfg.brand.appName
+    val titleId = game?.titleId?.ifBlank { null }
+        ?: profile?.titleId?.ifBlank { null }
+        ?: cfg.targetTitleId
+
+    val iconBitmap by rememberGameIconBitmap(game?.iconPath ?: "", titleId, state.setup.gameFolderPath)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp, vertical = 20.dp),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(
+            modifier = Modifier
+                .widthIn(max = 560.dp)
+                .fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                GameThumbnail(
+                    bitmap = iconBitmap,
+                    title = title,
+                    size = 64.dp,
+                    cornerRadius = 16.dp,
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = tokens.colors.textPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = if (build.isPaused) "Paused" else "Building",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (build.isPaused) tokens.colors.statusWarning else tokens.colors.textSecondary,
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (build.indeterminate) {
+                    LinearProgressIndicator(
+                        color = tokens.colors.accent,
+                        trackColor = tokens.colors.surfaceElevated,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp)),
+                    )
+                } else {
+                    LinearProgressIndicator(
+                        progress = { build.percent / 100f },
+                        color = tokens.colors.accent,
+                        trackColor = tokens.colors.surfaceElevated,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp)),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "${build.percent} %",
+                        style = tokens.telemetryStyle,
+                        fontWeight = FontWeight.SemiBold,
+                        color = tokens.colors.accent,
+                    )
+                    Text(
+                        text = when {
+                            build.isPaused -> "Paused"
+                            build.etaText.isNotBlank() -> build.etaText
+                            else -> "Calculating time..."
+                        },
+                        style = tokens.telemetrySmallStyle,
+                        color = tokens.colors.textSecondary,
+                    )
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                BUILD_STEP_LABELS.forEachIndexed { index, stepLabel ->
+                    val isDone = index < build.activeStep
+                    val isActive = index == build.activeStep
+                    val rowBorder = when {
+                        isActive -> tokens.colors.accent.copy(alpha = 0.55f)
+                        isDone -> tokens.colors.statusReady.copy(alpha = 0.35f)
+                        else -> tokens.colors.borderSubtle
+                    }
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = tokens.colors.surface,
+                        border = BorderStroke(1.dp, rowBorder),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier.size(22.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                when {
+                                    isDone -> Icon(
+                                        imageVector = Icons.Filled.CheckCircle,
+                                        contentDescription = null,
+                                        tint = tokens.colors.statusReady,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    isActive && !build.isPaused -> CircularProgressIndicator(
+                                        color = tokens.colors.accent,
+                                        strokeWidth = 2.dp,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    isActive && build.isPaused -> Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(tokens.colors.statusWarning),
+                                    )
+                                    else -> Box(
+                                        modifier = Modifier
+                                            .size(6.dp)
+                                            .clip(CircleShape)
+                                            .background(tokens.colors.textSecondary.copy(alpha = 0.35f)),
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Text(
+                                text = stepLabel,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
+                                color = when {
+                                    isActive -> tokens.colors.textPrimary
+                                    isDone -> tokens.colors.textSecondary
+                                    else -> tokens.colors.textSecondary.copy(alpha = 0.65f)
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (isActive && build.activeStepPercent in 0..100) {
+                                Text(
+                                    text = "${build.activeStepPercent} %",
+                                    style = tokens.telemetrySmallStyle,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = tokens.colors.accent,
+                                )
+                            } else if (isDone) {
+                                Text(
+                                    text = "100 %",
+                                    style = tokens.telemetrySmallStyle,
+                                    color = tokens.colors.statusReady,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+            ) {
+                FilledTonalButton(
+                    onClick = {
+                        if (build.isPaused) actions.onResumeBuild() else actions.onPauseBuild()
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = tokens.colors.surfaceElevated,
+                        contentColor = tokens.colors.textPrimary,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(50.dp),
+                ) {
+                    Text(
+                        text = if (build.isPaused) "Resume" else "Pause",
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = actions::onStopBuild,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, tokens.colors.borderSubtle),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = tokens.colors.textPrimary,
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(50.dp),
+                ) {
+                    Text("Stop", fontWeight = FontWeight.Medium)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SingleGameReadyStage(
+    state: LauncherUiState,
+    posture: AdaptivePostureState,
+    onOpenSettings: () -> Unit,
+    actions: LauncherActions,
+) {
+    val tokens = LocalPeanutsTheme.current
+    val cfg = LocalUiConfig.current
+    val game = state.installedGame
+    val profile = state.activeProfile
+
+    val title = game?.name?.ifBlank { null }
+        ?: profile?.name?.ifBlank { null }
+        ?: cfg.brand.appName
+    val titleId = game?.titleId?.ifBlank { null }
+        ?: profile?.titleId?.ifBlank { null }
+        ?: cfg.targetTitleId
+
+    val iconBitmap by rememberGameIconBitmap(game?.iconPath ?: "", titleId, game?.gameDir ?: "")
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val wideLandscape = maxWidth >= 600.dp && maxWidth > maxHeight
+        val coverSize = when {
+            wideLandscape && maxHeight < 440.dp -> 176.dp
+            wideLandscape -> 216.dp
+            posture.isDualPaneRecommended -> 190.dp
+            else -> 250.dp
+        }
+
+        val coverCard: @Composable () -> Unit = {
+            Box(contentAlignment = Alignment.TopEnd) {
+                GameThumbnail(
+                    bitmap = iconBitmap,
+                    title = title,
+                    size = coverSize,
+                    cornerRadius = 24.dp,
+                )
+                Box(
+                    modifier = Modifier
+                        .padding(10.dp)
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(tokens.colors.statusReady),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Check,
+                        contentDescription = "Ready",
+                        tint = Color.Black,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+
+        val infoAndActions: @Composable (Boolean) -> Unit = { alignStart ->
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = if (alignStart) Alignment.Start else Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = tokens.colors.textPrimary,
+                    textAlign = if (alignStart) TextAlign.Start else TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
+                Spacer(Modifier.height(8.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(tokens.colors.statusReady),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Check,
+                            contentDescription = null,
+                            tint = Color.Black,
+                            modifier = Modifier.size(12.dp),
+                        )
+                    }
+                    Text(
+                        text = "Ready",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = tokens.colors.textPrimary,
+                    )
+                    if (titleId.isNotBlank()) {
+                        Text(
+                            text = titleId,
+                            style = tokens.telemetrySmallStyle,
+                            color = tokens.colors.textSecondary,
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(if (wideLandscape) 20.dp else 24.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Button(
+                        onClick = {
+                            if (game != null) {
+                                actions.onPlayGame(game.titleId, game.name, game.gameDir, game.packDir)
+                            }
+                        },
+                        enabled = game != null,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = tokens.colors.accent,
+                            contentColor = Color.Black,
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(52.dp),
+                    ) {
+                        Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Play", fontWeight = FontWeight.SemiBold)
+                    }
+
+                    FilledTonalButton(
+                        onClick = onOpenSettings,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = tokens.colors.surfaceElevated,
+                            contentColor = tokens.colors.textPrimary,
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(52.dp),
+                    ) {
+                        Icon(Icons.Filled.Settings, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Settings", fontWeight = FontWeight.Medium)
+                    }
+                }
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 20.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (wideLandscape) {
+                Row(
+                    modifier = Modifier
+                        .widthIn(max = 760.dp)
+                        .fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(28.dp),
+                ) {
+                    coverCard()
+                    Box(modifier = Modifier.weight(1f)) {
+                        infoAndActions(true)
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 460.dp)
+                        .fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    coverCard()
+                    Spacer(Modifier.height(20.dp))
+                    infoAndActions(false)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberGameIconBitmap(iconPath: String, titleId: String, sourcePath: String = ""): androidx.compose.runtime.State<ImageBitmap?> {
+    val ctx = LocalContext.current.applicationContext
+    return produceState<ImageBitmap?>(initialValue = null, iconPath, titleId, sourcePath) {
+        value = withContext(Dispatchers.IO) {
+            val resolved = when {
+                iconPath.isNotBlank() && File(iconPath).isFile -> iconPath
+                else -> EngineBridge.cachedIconPath(ctx, titleId).ifBlank {
+                    EngineBridge.ensureGameIcon(ctx, titleId, sourcePath)
+                }
+            }
+            if (resolved.isBlank()) return@withContext null
+            val f = File(resolved)
+            if (!f.isFile) return@withContext null
+            runCatching { BitmapFactory.decodeFile(f.absolutePath)?.asImageBitmap() }.getOrNull()
+        }
+    }
+}
+
+@Composable
+private fun GameThumbnail(
+    bitmap: ImageBitmap?,
+    title: String,
+    size: Dp,
+    cornerRadius: Dp,
+) {
+    val tokens = LocalPeanutsTheme.current
+    Surface(
+        shape = RoundedCornerShape(cornerRadius),
+        color = tokens.colors.surfaceElevated,
+        border = BorderStroke(1.dp, tokens.colors.borderSubtle),
+        modifier = Modifier.size(size),
+    ) {
+        if (bitmap != null) {
+            Image(
+                bitmap = bitmap,
+                contentDescription = title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Gamepad,
+                    contentDescription = title,
+                    tint = tokens.colors.accent,
+                    modifier = Modifier.size(size * 0.42f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SetupItemRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    completed: Boolean,
+    isError: Boolean = false,
+    required: Boolean,
+    onClick: () -> Unit,
+) {
+    val tokens = LocalPeanutsTheme.current
+    var isFocused by remember { mutableStateOf(false) }
+    val borderColor = when {
+        isFocused -> tokens.colors.accent
+        isError -> tokens.colors.statusError.copy(alpha = 0.75f)
+        completed -> tokens.colors.statusReady.copy(alpha = 0.45f)
+        else -> tokens.colors.borderSubtle
+    }
+    val tint = when {
+        isError -> tokens.colors.statusError
+        completed -> tokens.colors.statusReady
+        else -> tokens.colors.accent
+    }
+    Surface(
+        onClick = onClick,
+        shape = MaterialTheme.shapes.medium,
+        color = if (isFocused) tokens.colors.surfaceElevated else tokens.colors.surface,
+        border = BorderStroke(if (isFocused) 2.dp else 1.dp, borderColor),
+        modifier = Modifier
+            .fillMaxWidth()
+            .onFocusChanged { isFocused = it.isFocused },
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(22.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = tokens.colors.textPrimary,
+                    )
+                    if (!required && !completed && !isError) {
+                        Text(
+                            text = "Optional",
+                            style = tokens.telemetrySmallStyle,
+                            color = tokens.colors.textSecondary.copy(alpha = 0.65f),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = tokens.telemetrySmallStyle,
+                    color = if (isError) tokens.colors.statusError else tokens.colors.textSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            when {
+                isError -> Icon(
+                    imageVector = Icons.Filled.ErrorOutline,
+                    contentDescription = "Invalid",
+                    tint = tokens.colors.statusError,
+                    modifier = Modifier.size(20.dp),
+                )
+                completed -> Icon(
+                    imageVector = Icons.Filled.CheckCircle,
+                    contentDescription = "Verified",
+                    tint = tokens.colors.statusReady,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DisplayBadge(label: String, color: Color) {
+    Surface(
+        color = color.copy(alpha = 0.16f),
+        shape = MaterialTheme.shapes.small,
+        modifier = Modifier.padding(end = 4.dp),
+    ) {
+        Text(
+            text = label,
+            style = LocalPeanutsTheme.current.telemetrySmallStyle,
+            color = color,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SettingsWorkspace(
+    state: LauncherUiState,
+    contentPadding: PaddingValues,
+    viewModel: LauncherViewModel,
+    onBack: () -> Unit,
+    onOpenSetup: () -> Unit,
+    actions: LauncherActions,
+) {
+    val tokens = LocalPeanutsTheme.current
+    val settings = state.settings
+    val topBarInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+    val bottomPad = contentPadding.calculateBottomPadding() + 24.dp
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .windowInsetsPadding(
+                WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+            ),
+    ) {
+        TopAppBar(
+            windowInsets = topBarInsets,
+            colors = TopAppBarDefaults.topAppBarColors(
+                containerColor = tokens.colors.canvas,
+                titleContentColor = tokens.colors.textPrimary,
+            ),
+            navigationIcon = {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                }
+            },
+            title = { Text("Settings", style = MaterialTheme.typography.titleLarge) },
+        )
+
+        if (settings == null) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = tokens.colors.accent)
+            }
+            return
+        }
+
+        val activeDriverLabel = settings.installedDrivers
+            .firstOrNull { it.folderName == settings.selectedDriverFolder }
+            ?.label ?: "System Default"
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp)
+                .padding(bottom = bottomPad),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SettingsSectionCard(title = "Game Setup & Files") {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(
+                                    "Setup, Updates & DLC",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = tokens.colors.textPrimary,
+                                )
+                                Text(
+                                    "Change keys, firmware, update, DLC, or rebuild",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = tokens.colors.textSecondary,
+                                )
+                            }
+                            FilledTonalButton(onClick = onOpenSetup) {
+                                Text("Open Setup")
+                            }
+                        }
+                    }
+
+                    SettingsSectionCard(title = "Display & Performance") {
+                        SettingsToggleRow(
+                            title = "On-Screen FPS Overlay",
+                            subtitle = "Show live FPS, frame time, and GPU telemetry",
+                            checked = settings.overlayEnabled,
+                            onCheckedChange = viewModel::setOverlayEnabled,
+                        )
+                        HorizontalDivider(color = tokens.colors.borderSubtle)
+                        SettingsToggleRow(
+                            title = "Pin CPU Threads",
+                            subtitle = "Keep main emulation threads on performance cores",
+                            checked = settings.pinThreadsDefault,
+                            onCheckedChange = viewModel::setPinThreadsDefault,
+                        )
+                        HorizontalDivider(color = tokens.colors.borderSubtle)
+                        SettingsToggleRow(
+                            title = "Controller Rumble",
+                            subtitle = "Enable HD rumble forwarding to connected pads",
+                            checked = settings.rumbleDefault,
+                            onCheckedChange = viewModel::setRumbleDefault,
+                        )
+                        HorizontalDivider(color = tokens.colors.borderSubtle)
+                        SettingsToggleRow(
+                            title = "Auto Rotation",
+                            subtitle = "Rotate gameplay automatically with device orientation",
+                            checked = settings.rotationAuto,
+                            onCheckedChange = viewModel::setRotationAuto,
+                        )
+                    }
+
+                    SettingsSectionCard(title = "GPU Driver") {
+                        Text(
+                            text = "Active: $activeDriverLabel",
+                            style = tokens.telemetryStyle,
+                            color = tokens.colors.textSecondary,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        DriverOptionRow(
+                            label = "System Default",
+                            selected = settings.selectedDriverFolder == null,
+                            onClick = { viewModel.selectDriver(null) },
+                        )
+                        for (driver in settings.installedDrivers) {
+                            DriverOptionRow(
+                                label = driver.label,
+                                selected = driver.folderName == settings.selectedDriverFolder,
+                                onClick = { viewModel.selectDriver(driver.folderName) },
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedButton(
+                            onClick = actions::onInstallDriverZip,
+                            border = BorderStroke(1.dp, tokens.colors.borderSubtle),
+                        ) {
+                            Icon(Icons.Filled.FolderOpen, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Install Turnip / Vulkan Driver (.zip)")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsSectionCard(
+    title: String,
+    content: @Composable () -> Unit,
+) {
+    val tokens = LocalPeanutsTheme.current
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = tokens.colors.surface,
+        border = BorderStroke(1.dp, tokens.colors.borderSubtle),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = tokens.colors.accent)
+            Spacer(Modifier.height(10.dp))
+            content()
+        }
+    }
+}
+
+@Composable
+private fun SettingsToggleRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val tokens = LocalPeanutsTheme.current
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, color = tokens.colors.textPrimary)
+            Text(subtitle, style = MaterialTheme.typography.labelMedium, color = tokens.colors.textSecondary)
+        }
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+    }
+}
+
+@Composable
+private fun DriverOptionRow(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val tokens = LocalPeanutsTheme.current
+    Surface(
+        onClick = onClick,
+        color = Color.Transparent,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(vertical = 6.dp),
+        ) {
+            RadioButton(selected = selected, onClick = onClick)
+            Spacer(Modifier.width(8.dp))
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = tokens.colors.textPrimary)
+        }
+    }
+}

@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "mode": "SINGLE_GAME",
+  "targetTitleId": "",
+  "brand": {
+    "appName": "Peanuts Engine",
+    "subtitle": "Native Switch Runtime",
+    "showBuildTag": true
+  },
+  "theme": {
+    "surfaceStyle": "charcoal",
+    "accentHex": "#D99B43",
+    "cornerStyle": "balanced",
+    "useDynamicColor": false
+  },
+  "layout": {
+    "defaultSort": "recent",
+    "compactGridColumns": 2,
+    "mediumGridColumns": 3,
+    "expandedGridColumns": 4,
+    "enableDualScreenDeck": true
+  },
+  "features": {
+    "mods": true,
+    "cheats": true,
+    "amiibo": true,
+    "drivers": true,
+    "onDevicePacker": true,
+    "saves": true,
+    "advancedSettings": true
+  },
+  "gamePresets": {}
+}

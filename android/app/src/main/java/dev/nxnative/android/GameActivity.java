@@ -55,7 +55,7 @@ import java.util.Map;
  * nxhost_set_window) with the newest log lines and the on-screen controls (TouchControls) over it. Gamepad keys and axes, touches, the Activity lifecycle, audio focus and audio route changes go to the host through
  * Native (libnxlaunch.so → libnxhost.so's C interface); all of it reaches the host instance of this process. Leaving ends the process: the host starts once per process.
  */
-public final class GameActivity extends Activity implements SurfaceHolder.Callback, InputManager.InputDeviceListener {
+public final class GameActivity extends androidx.activity.ComponentActivity implements SurfaceHolder.Callback, InputManager.InputDeviceListener, InGameHostActions {
     private static final int KEEP_LOGS = 10;
     private static volatile GameActivity activeInstance;   // the game's screen, for oe::ExecuteProgram (executeProgram)
     private static final java.util.concurrent.atomic.AtomicInteger execSeq = new java.util.concurrent.atomic.AtomicInteger();
@@ -63,6 +63,9 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private TextView overlay;
     private TextView tag, fps;   // the build tag (top left) and the frame rate with the other items (top right, Overlay) as views over the game, shown only while the host's present does not draw them (fpsTick)
     private Overlay stats;
+    private SurfaceView gameSurface;
+    private dev.nxnative.android.ui.ingame.InGameDrawerHandle inGameDrawer;
+    private volatile boolean audioMuted = false;
     private final dev.peanuts.display.RunningDisplayMode runningDisplayMode = new dev.peanuts.display.RunningDisplayMode();   // PEANUTS: running-cap platform mitigation
     private Overlay.Block tagBlock, fpsBlock;   // the build tag and the items as pixels for the host's present (fpsTick)
     private String fpsShown;   // the text the top-right view has (Overlay.key): set again only when it changes
@@ -73,9 +76,8 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     // The in-game panel with a controller (PadPanel): the open / close combination; the pad keys the host holds down (released when the panel opens: releaseGameInput),
     // and the keys the panel took a press of (their release is the panel's too, also after it closed)
     private PadPanel.Combo combo = new PadPanel.Combo(PadPanel.OPEN_BOTH);
-    private InGameSidePanel sidePanel;
     private final Runnable comboTick = () -> {
-        if (sidePanel != null && combo.fire(android.os.SystemClock.uptimeMillis())) sidePanel.toggle(true);
+        if (inGameDrawer != null && combo.fire(android.os.SystemClock.uptimeMillis())) inGameDrawer.toggle();
     };
     private final HashMap<Integer, HashSet<Integer>> gameKeys = new HashMap<>();
     private final HashSet<Integer> panelKeys = new HashSet<>();
@@ -117,6 +119,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         FrameLayout root = new FrameLayout(this);
         rootView = root;
         SurfaceView surface = new SurfaceView(this);
+        this.gameSurface = surface;
         surface.getHolder().addCallback(this);
         root.addView(surface);
         // The log's last lines (tail()): bottom left, one block only as high as its text, so it stays clear of the build tag in the corner above
@@ -164,10 +167,10 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         pausedView.setVisibility(View.GONE);
         pausedView.setOnClickListener(v -> unpause());
         root.addView(pausedView, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-        if (!dev.peanuts.build.ShaderCapture.active(this)) {
-            sidePanel = new InGameSidePanel(this);
-            sidePanel.attach(root);
-        }
+        inGameDrawer = dev.nxnative.android.ui.ingame.InGameDrawerHost.attach(
+                this, root, this, () -> {
+                    if (inGameDrawer != null && inGameDrawer.isOpen()) releaseGameInput();
+                });
         panelHint(root);
         dev.peanuts.build.ShaderCapture.cover(this, root);   // PEANUTS: internal shader preparation stays behind a progress screen
         root.setOnApplyWindowInsetsListener((v, in) -> { insetOverlay(in); return in; });   // again whenever the insets change (a turn, a fold)
@@ -238,15 +241,184 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     // PEANUTS begin: show the cold pipeline build while the native host waits to start the game.
     private final Runnable prewarmPoll = this::prewarmTick;
     private boolean prewarming;
+    private FrameLayout prewarmCover;
+    private android.widget.ProgressBar prewarmBar;
+    private TextView prewarmPctView, prewarmCountView, prewarmMetaView;
+    private long prewarmStartMs;
+
+    private void showPrewarmCover(int done, int total) {
+        if (rootView == null) return;
+        float dp = getResources().getDisplayMetrics().density;
+        if (prewarmCover == null) {
+            prewarmCover = new FrameLayout(this);
+            prewarmCover.setBackgroundColor(0xF50C0F14);
+            prewarmCover.setClickable(true);
+            prewarmCover.setFocusable(true);
+
+            android.widget.LinearLayout card = new android.widget.LinearLayout(this);
+            card.setOrientation(android.widget.LinearLayout.VERTICAL);
+            int padH = Math.round(24 * dp), padV = Math.round(22 * dp);
+            card.setPadding(padH, padV, padH, padV);
+            android.graphics.drawable.GradientDrawable cardBg = new android.graphics.drawable.GradientDrawable();
+            cardBg.setColor(0xFF151A22);
+            cardBg.setCornerRadius(18 * dp);
+            cardBg.setStroke(Math.max(1, Math.round(dp)), 0xFF283142);
+            card.setBackground(cardBg);
+
+            String gameName = getIntent() != null ? getIntent().getStringExtra("name") : null;
+            if (gameName == null || gameName.trim().isEmpty()) gameName = "Peanuts Engine";
+            TextView gameTv = new TextView(this);
+            gameTv.setText(gameName);
+            gameTv.setTextColor(0xFFF3F5F8);
+            gameTv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 17);
+            gameTv.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            gameTv.setMaxLines(1);
+            gameTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            card.addView(gameTv);
+
+            TextView titleTv = new TextView(this);
+            titleTv.setText("Preparing Shaders");
+            titleTv.setTextColor(0xFFF5B74B);
+            titleTv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 14);
+            titleTv.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            android.widget.LinearLayout.LayoutParams tlp = new android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+            tlp.topMargin = Math.round(4 * dp);
+            card.addView(titleTv, tlp);
+
+            GpuDriver.Info drv = GpuDriver.selected(this, titleId());
+            String drvLabel = (drv == null) ? "System GPU Driver" : drv.label();
+            TextView subTv = new TextView(this);
+            subTv.setText("Compiling graphics pipeline cache for " + drvLabel + " (first run on this driver)");
+            subTv.setTextColor(0xFF9AA4B2);
+            subTv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12);
+            android.widget.LinearLayout.LayoutParams slp = new android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+            slp.topMargin = Math.round(6 * dp);
+            card.addView(subTv, slp);
+
+            prewarmBar = new android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+            prewarmBar.setMax(1000);
+            prewarmBar.setIndeterminate(false);
+            prewarmBar.setProgressTintList(android.content.res.ColorStateList.valueOf(0xFFF5B74B));
+            prewarmBar.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFF263042));
+            android.widget.LinearLayout.LayoutParams blp = new android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT, Math.round(8 * dp));
+            blp.topMargin = Math.round(16 * dp);
+            card.addView(prewarmBar, blp);
+
+            android.widget.LinearLayout statsRow = new android.widget.LinearLayout(this);
+            statsRow.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+            android.widget.LinearLayout.LayoutParams rlp = new android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+            rlp.topMargin = Math.round(10 * dp);
+
+            prewarmPctView = new TextView(this);
+            prewarmPctView.setTextColor(0xFFF5B74B);
+            prewarmPctView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13);
+            prewarmPctView.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            statsRow.addView(prewarmPctView, new android.widget.LinearLayout.LayoutParams(0,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+            prewarmCountView = new TextView(this);
+            prewarmCountView.setTextColor(0xFF9AA4B2);
+            prewarmCountView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12);
+            prewarmCountView.setGravity(Gravity.END);
+            statsRow.addView(prewarmCountView);
+            card.addView(statsRow, rlp);
+
+            android.widget.LinearLayout footerRow = new android.widget.LinearLayout(this);
+            footerRow.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+            footerRow.setGravity(Gravity.CENTER_VERTICAL);
+            android.widget.LinearLayout.LayoutParams flp = new android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+            flp.topMargin = Math.round(14 * dp);
+
+            prewarmMetaView = new TextView(this);
+            prewarmMetaView.setTextColor(0xFF7D8796);
+            prewarmMetaView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11);
+            footerRow.addView(prewarmMetaView, new android.widget.LinearLayout.LayoutParams(0,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView cancelBtn = new TextView(this);
+            cancelBtn.setText("Cancel");
+            cancelBtn.setTextColor(0xFFD5DCE6);
+            cancelBtn.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12);
+            cancelBtn.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            int cPadH = Math.round(14 * dp), cPadV = Math.round(6 * dp);
+            cancelBtn.setPadding(cPadH, cPadV, cPadH, cPadV);
+            android.graphics.drawable.GradientDrawable cancelBg = new android.graphics.drawable.GradientDrawable();
+            cancelBg.setColor(0xFF1F2633);
+            cancelBg.setCornerRadius(10 * dp);
+            cancelBg.setStroke(Math.max(1, Math.round(dp)), 0xFF344056);
+            cancelBtn.setBackground(cancelBg);
+            cancelBtn.setOnClickListener(v -> {
+                ui.removeCallbacks(prewarmPoll);
+                prewarming = false;
+                hidePrewarmCover();
+                finish();
+            });
+            footerRow.addView(cancelBtn);
+            card.addView(footerRow, flp);
+
+            prewarmStartMs = android.os.SystemClock.elapsedRealtime();
+
+            int screenW = getResources().getDisplayMetrics().widthPixels;
+            int cardW = Math.min(Math.round(420 * dp), Math.round(screenW * 0.88f));
+            FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(cardW, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+            prewarmCover.addView(card, clp);
+
+            rootView.addView(prewarmCover, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        }
+
+        int pct = total > 0 ? Math.max(0, Math.min(100, Math.round(done * 100f / total))) : 0;
+        if (prewarmBar != null) {
+            prewarmBar.setIndeterminate(total <= 0);
+            if (total > 0) prewarmBar.setProgress(Math.max(0, Math.min(1000, Math.round(done * 1000f / total))));
+        }
+        if (prewarmPctView != null) prewarmPctView.setText(total > 0 ? (pct + " %") : "Starting…");
+        if (prewarmCountView != null) prewarmCountView.setText(total > 0 ? (done + " / " + total + " pipelines") : "");
+        if (prewarmMetaView != null) {
+            long elapsedSec = Math.max(0L, (android.os.SystemClock.elapsedRealtime() - prewarmStartMs) / 1000L);
+            String elapsed = String.format(java.util.Locale.US, "%d:%02d", elapsedSec / 60L, elapsedSec % 60L);
+            if (elapsedSec > 0 && done > 0) {
+                long rate = Math.max(1L, done / elapsedSec);
+                prewarmMetaView.setText("Elapsed " + elapsed + "  •  " + rate + "/s");
+            } else {
+                prewarmMetaView.setText("Elapsed " + elapsed);
+            }
+        }
+    }
+
+    private void hidePrewarmCover() {
+        if (prewarmCover != null && rootView != null) {
+            rootView.removeView(prewarmCover);
+        }
+        prewarmCover = null;
+        prewarmBar = null;
+        prewarmPctView = null;
+        prewarmCountView = null;
+        prewarmMetaView = null;
+        prewarmStartMs = 0L;
+    }
 
     private void prewarmTick() {
         ui.removeCallbacks(prewarmPoll);
         long progress = Native.prewarmProgress();
-        if (progress == 0) { prewarming = false; return; }
+        if (progress == 0) {
+            prewarming = false;
+            hidePrewarmCover();
+            return;
+        }
         if (progress > 0) {
             prewarming = true;
             int total = (int) (progress >>> 32), done = (int) progress;
-            overlay.setText("Preparing shaders: " + done + " / " + total);
+            showPrewarmCover(done, total);
         }
         ui.postDelayed(prewarmPoll, 150);
     }
@@ -1767,7 +1939,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         pinStart();   // PEANUTS: the thread placement loop ended at the stop (pinTick)
         // Another app took the audio focus for good while the game was away (AudioFocus): no gain would come, and the game stayed silent. Asked for again here
         if (audio != null && focus != null && focusState.askAgain()) {
-            if (requestFocus()) { Native.note("audio focus asked for again on the return: granted"); Native.audioInterrupt(false); }
+            if (requestFocus()) { Native.note("audio focus asked for again on the return: granted"); if (!audioMuted) Native.audioInterrupt(false); }
             else Native.note("audio focus asked for again on the return: refused");
         }
         // PEANUTS: Play with other apps' sound (no focus): the sound on the return follows the audio mode as it is now, only a call still going on keeps it interrupted
@@ -1890,14 +2062,27 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
         // through it and the game gets no pad keys. A key the panel took a press of stays the panel's until it comes up
         int k = e.getKeyCode();
         boolean down = e.getAction() == KeyEvent.ACTION_DOWN, up = e.getAction() == KeyEvent.ACTION_UP;
-        if (sidePanel != null && gamepad(e.getSource()) && (down || up)) {
-            int cr = combo.key(k, down, e.getRepeatCount(), e.getEventTime());
-            ui.removeCallbacks(comboTick);
-            long due = combo.due();
-            if (due >= 0) ui.postDelayed(comboTick, Math.max(0L, due - e.getEventTime()));
-            if (cr == PadPanel.TOGGLE) { sidePanel.toggle(true); return true; }
+        if (inGameDrawer != null && gamepad(e.getSource()) && (down || up)) {
+            int cr = combo.key(k, down, e.getRepeatCount(), android.os.SystemClock.uptimeMillis());
+            if (cr == PadPanel.TOGGLE) {
+                inGameDrawer.toggle();
+                return true;
+            }
             if (cr == PadPanel.EAT) return true;
-            if (sidePanel.isOpen()) return sidePanel.onGamepadKey(e);
+            if (down && (k == KeyEvent.KEYCODE_BUTTON_SELECT || k == KeyEvent.KEYCODE_BUTTON_START)) {
+                ui.postDelayed(() -> {
+                    if (inGameDrawer != null && combo != null && combo.fire(android.os.SystemClock.uptimeMillis())) {
+                        inGameDrawer.toggle();
+                    }
+                }, PadPanel.HOLD_MS + 20L);
+            }
+            if (inGameDrawer.isOpen()) {
+                if (up && (k == KeyEvent.KEYCODE_BUTTON_B || k == KeyEvent.KEYCODE_BACK)) {
+                    inGameDrawer.close();
+                    return true;
+                }
+                return super.dispatchKeyEvent(e);
+            }
         }
                 if (paused && gamepad(e.getSource())) {   // paused: A or Start continues; no pad key reaches the game
             if (e.getAction() == KeyEvent.ACTION_UP && (e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_A || e.getKeyCode() == KeyEvent.KEYCODE_BUTTON_START)) unpause();
@@ -1937,6 +2122,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     @Override public boolean onGenericMotionEvent(MotionEvent e) {
         if (dev.peanuts.build.ShaderCapture.active(this)) return true;   // PEANUTS: no gameplay input during preparation
+        if (inGameDrawer != null && inGameDrawer.isOpen()) return super.onGenericMotionEvent(e);
         if (!input || paused || (e.getSource() & InputDevice.SOURCE_JOYSTICK) != InputDevice.SOURCE_JOYSTICK || e.getAction() != MotionEvent.ACTION_MOVE || e.getDevice() == null)
             return super.onGenericMotionEvent(e);
         int[] have = axesOf(e.getDevice(), e.getSource());
@@ -1951,12 +2137,12 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
 
     /** Back (the phone's button or its edge swipe) opens and closes the in-game panel, which has Stop; while the controller applet's join screen shows, it cancels that */
     @SuppressWarnings("deprecation")
-    @Override public void onBackPressed() { if (prewarming) return; if (dev.peanuts.build.ShaderCapture.active(this)) { dev.peanuts.build.ShaderCapture.cancel(this); return; } if (CtrlScreen.back()) return; if (sidePanel != null) { sidePanel.toggle(false); return; } end(); }
+    @Override public void onBackPressed() { if (prewarming) return; if (dev.peanuts.build.ShaderCapture.active(this)) { dev.peanuts.build.ShaderCapture.cancel(this); return; } if (CtrlScreen.back()) return; if (inGameDrawer != null) { inGameDrawer.toggle(); return; } end(); }
 
     // For CtrlScreen: the view tree it goes into (under the in-game panel); whether the on-screen controls may take player 1 (they are not Off, and the device has
     // no controls of its own, as a phone); the on-screen controls kept shown beside controllers while they are player 1
     FrameLayout rootView() { return rootView; }
-    View panelView() { return sidePanel; }
+    View panelView() { return inGameDrawer != null ? inGameDrawer.view() : null; }
     boolean isPaused() { return paused; }
     void togglePause() { if (paused) unpause(); else pause(); }
     void exitGame() { end(); }
@@ -1988,4 +2174,149 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     void touchPlays(boolean on) { controls.setTouchPlays(on); }
     /** A TV or monitor: the game is on one, or one is connected (the controllers are the players there, PadOrder.tv) */
     private boolean onTv() { return dev.peanuts.Screens.onTv(this) || dev.peanuts.Screens.tvConnected(this); }
+
+    // ---- InGameHostActions (Live-Only Compose In-Game Drawer) ----
+
+    @Override
+    public String getTitleId() {
+        return titleId();
+    }
+
+    @Override
+    public String getGameName() {
+        String n = getIntent().getStringExtra("name");
+        return n != null ? n : titleId();
+    }
+
+    @Override
+    public boolean isPausedNow() {
+        return paused;
+    }
+
+    @Override
+    public boolean isAudioMutedNow() {
+        return audioMuted;
+    }
+
+    @Override
+    public boolean isLiveCtlSupported() {
+        return live();
+    }
+
+    @Override
+    public void togglePauseLive() {
+        if (paused) unpause(); else pause();
+    }
+
+    @Override
+    public void setAudioMutedLive(boolean muted) {
+        audioMuted = muted;
+        try {
+            Native.audioInterrupt(muted);
+        } catch (UnsatisfiedLinkError ignored) {}
+    }
+
+    @Override
+    public void takeScreenshotLive() {
+        if (gameSurface == null || controls == null) return;
+        String name = "Capture " + titleId() + " "
+                + new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date());
+        GameCapture.take(this, gameSurface, controls.pictureRect(), name);
+    }
+
+    @Override
+    public void exitGameLive() {
+        if (inGameDrawer != null) inGameDrawer.close();
+        end();
+    }
+
+    @Override
+    public void setPictureLive(boolean stretch, int sizePct) {
+        picture(stretch, sizePct);
+    }
+
+    @Override
+    public void applyOrientationLive() {
+        fitOrientation();
+    }
+
+    @Override
+    public void applyLiveLogVisibility(boolean on) {
+        if (overlay != null) {
+            overlay.setVisibility(on ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    @Override
+    public void setRumbleLive(boolean on) {
+        rumble(on);
+    }
+
+    @Override
+    public void setTouchModeLive(int mode) {
+        if (controls != null) controls.setMode(mode);
+    }
+
+    @Override
+    public void reloadTouchControlsLive() {
+        if (controls != null) controls.reload();
+    }
+
+    @Override
+    public void startEditTouchLayoutLive() {
+        if (controls != null) controls.startEditLayout();
+    }
+
+    @Override
+    public List<LivePadInfo> getConnectedGamepadsLive() {
+        List<LivePadInfo> out = new ArrayList<>();
+        for (PadOrder.Pad p : gamepads()) {
+            out.add(new LivePadInfo(p.id, p.key, p.name));
+        }
+        return out;
+    }
+
+    @Override
+    public String getPlayerOneKeyLive() {
+        return Prefs.padFirst(this);
+    }
+
+    @Override
+    public void choosePlayerOneLive(String key) {
+        choosePlayerOne(key);
+    }
+
+    @Override
+    public List<LiveCheatItem> getLiveCheatsList() {
+        List<LiveCheatItem> out = new ArrayList<>();
+        java.util.Set<String> onSet = Prefs.cheatsOn(this, titleId());
+        for (Cheats.Entry e : cheats()) {
+            out.add(new LiveCheatItem(
+                    e.key,
+                    e.name,
+                    e.section != null ? e.section : "",
+                    e.master,
+                    e.label,
+                    e.master || onSet.contains(e.key)
+            ));
+        }
+        return out;
+    }
+
+    @Override
+    public File getLiveRunSaveDir() {
+        return runSave();
+    }
+
+    @Override
+    public String getLiveGameDir() {
+        String g = getIntent().getStringExtra("game");
+        return g != null ? g : "";
+    }
+
+    @Override
+    public void closeDrawer() {
+        if (inGameDrawer != null) inGameDrawer.close();
+    }
+
 }

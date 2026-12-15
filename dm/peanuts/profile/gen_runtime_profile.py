@@ -119,8 +119,29 @@ def layout_size():
     """The fixed total byte size dm_game_profile_t must have - independent of any one title's data (every field is fixed-capacity), computed by
     actually building one profile with the real Packer-based encoder, so it can never drift from what profile.bin files actually contain."""
     games = gamepy.all_games()
-    if not games: sys.exit('gen_runtime_profile.py: no profiles under dm/games to size the layout from')
-    return len(build_profile_bytes(games[0]))
+    if games:
+        return len(build_profile_bytes(games[0]))
+    # Clean generic-host repo with no bundled dm/games/<titleID> profiles: size the fixed-capacity
+    # dm_game_profile_t struct using a minimal synthetic profile through the same Packer encoder.
+    import tempfile
+    with tempfile.TemporaryDirectory(prefix='dm_layout_') as td:
+        d = Path(td) / '0000000000000000'
+        d.mkdir()
+        (d / 'game.tsv').write_text(
+            'name\tGeneric\n'
+            'program_id\t0000000000000000\n'
+            'romfs_marker\t\n'
+            'modules\trtld main sdk\n'
+            'mem_reserve\t0x200000000\n'
+            'mem_alias\t0x100000000\n'
+            'mem_stack\t0x40000000\n'
+            'app_pool\t0x100000000\n'
+            'mem_used\t0x100000000\n'
+            'sys_resource\t0x2000000\n'
+            'stdalloc_cap\t0x40000000\n',
+            encoding='utf-8',
+        )
+        return len(build_profile_bytes(gamepy.Game(d)))
 
 
 # --- header() text parsing ---------------------------------------------------------------------------------------------------------------------------

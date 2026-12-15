@@ -1,48 +1,43 @@
-# peanuts-engine — Switch 1 Base Engine (Linux & Android)
+# Peanuts Engine — Switch 1 Standalone Engine & Generic UI (Linux & Android)
 
-A debloated, fork-ready **Linux & Android-only** Nintendo Switch 1 native runtime, minimal barebones Engine Shell, and full on-device + Linux PC game build toolchain derived from [Peanuts Native](https://github.com/Alliance-Sky/peanuts-native).
+A debloated, fork-ready **Linux & Android-only** Nintendo Switch 1 native runtime, config-driven Jetpack Compose single-game launcher UI, and full on-device + Linux PC game build toolchain derived from [Peanuts Native](https://github.com/Alliance-Sky/peanuts-native).
 
-All consumer launcher UI (`dev.peanuts.ui`, themes, Mii editor, updater, user profiles, artwork), Build Kits, and non-essential features (Apple/macOS/iOS, Windows, Nextendo Online, dual-screen companion runtime, local wireless co-op, GPL LSFG frame generation, and pre-bundled per-game profile bloat) have been removed so forks can start from a clean base engine, build games directly on Android or Linux, add their own game profiles/optimizations, and build their own custom UI from scratch.
+Non-essential multi-platform bloat (Apple/macOS/iOS, Windows, Nintendo Online, dual-screen companion runtime, local wireless co-op, Mii editor, and pre-bundled per-game profile bloat) has been removed so forks can target any Switch 1 title cleanly by dropping in a game profile (`dm/games/<TITLE_ID>/`) and editing `ui_config.json` + `android/app/gradle.properties`.
 
 ## What Is Included
 - **Base Switch 1 Engine (`dm/host/`, `dm/gfx/vk_android/`, `dm/gfx/nvn/`, `dm/peanuts/profile/`)**: Generic `arm64-v8a` Android Horizon HLE + Vulkan replay (`libnxhost.so`) that loads local per-game runtime profiles (`profile.bin`), plus `libnximport.so` (`dm/peanuts/import/`) for direct NSP/XCI/NUP import and RomFS streaming.
-- **In-App Android Build Engine (`android/ondevice/`, `peanuts/scripts/ondevice-stage.sh`, `android/app/src/main/java/dev/peanuts/build/`)**: Stages CPython 3.14, Capstone 5, `python-lz4`, `libnxpack.so`, `libzbicdec.so`, `libcra.so`, `libdmsh_spvn.so`, `libdmsh_rwspin.so`, `libunoodle.so`, `libdmsh_xlate.so`, `libSPIRV-Tools-shared.so`, and `nxpack_worker` into the APK so games can be prepared and built directly on Android.
-- **Game Profiling & Optimization Tools (`dm/games/`, `dm/peanuts/profile/`, `dm/tools/`, `dm/gfx/tools/`)**:
-  - `dm/games/profile_guess.py` — Estimates initial profile settings from rewritten Switch 1 modules.
-  - `dm/games/game.py` & `dm/peanuts/profile/gen_runtime_profile.py` — Validates `game.tsv` profiles and generates `game_profile.h`, `vk_prewarm_seed.h`, or runtime `.profile.bin` files for the generic host.
-  - `dm/tools/patch_nso.py`, `dm/gfx/tools/shader_split.py`, `dm/gfx/tools/vk_android_build.py`, `scripts/optimize_android_shader.py`, `dm/tools/vk_prewarm.py` — NSO rewriting, shader splitting, Vulkan SPIR-V translation/optimization, and pipeline prewarm tooling.
+- **In-App Android Build Engine (`android/ondevice/`, `peanuts/scripts/ondevice-stage.sh`, `android/app/src/main/java/dev/peanuts/build/`)**: Stages CPython 3.14, Capstone 5, `python-lz4`, `libnxpack.so`, `libzbicdec.so`, `libcra.so`, `libdmsh_spvn.so`, `libdmsh_rwspin.so`, `libunoodle.so`, `libdmsh_xlate.so`, `libSPIRV-Tools-shared.so`, and `nxpack_worker`, including TAFS v3 `.tiger` shader extraction (`dm/gfx/tools/tiger_reader.py`).
+- **Setup → Building → Ready Flow (`LauncherRoot.kt`, `MainActivity.java`)**:
+  - Guided, profile-validated Setup (`prod.keys`, firmware `.zip`, Game/Update/DLC folders, optional `.zip`/folder Pack Import) with a Target Game & Update pill, centered `680dp` tablet/handheld layout, and de-duplicated inline row errors.
+  - Universal Android SAF folder resolver supporting Internal Storage, **Downloads** (`raw:`, `downloads`, `msd:`/`msf:`), **Documents** (`home:`), external SD cards / USB OTG (`StorageManager`), and third-party/OEM document providers.
+  - Responsive Portrait + Landscape/Handheld 2-column Ready screen with Predictive Back (`NavigationBackHandler`) and D-Pad focus highlights.
+- **Preparing Shaders Overlay (`GameActivity.java`)**: Centered cold Vulkan pipeline prewarm screen for both custom Turnip and System GPU drivers on first run or after clearing pipeline cache, showing active driver name, `%`, `done / total pipelines`, elapsed timer + `pipelines/s` rate, and a safe **Cancel** button.
+- **8-Category Settings Hub**:
+  - **Graphics**: Resolution, upscaling, frame rate caps, LSFG, Online GPU Driver Downloader (Peanuts Turnip + all 6 upstream Turnip/Adreno providers, live release search filter, and one-tap **Reset to System**), and live **11-Metric Performance Overlay (HUD)** with **Full Table**, **Compact 1-Line Pill**, and **Classic** styles across 6 screen corners (`TL`/`TC`/`TR`/`BL`/`BC`/`BR`).
+  - **Controls**, **System & Audio**, **Mods**, **Cheats**, **Amiibo**, **Users & Saves**, and **Game Setup & Files** (including Vulkan pipeline cache clearing).
+- **Live-Only Compose In-Game Drawer (`InGameDrawerOverlay.kt`)**: Peanuts Native `SidePanel`-style overlay (`Performance`, `Controls`, `Cheats`, `General`) with live `Small` / `Normal` / `Large` panel sizing, cutout-safe insets, live HUD style & corner toggles, and full controller support (`L1`/`R1` tab cycling, `B` to close, zero restart-required clutter).
+- **Bundled Test Profiles (`dm/games/`)**:
+  - `0100E21011446000` — Monster Hunter Stories 2: Wings of Ruin
+  - `0100092021C80000` — Tomb Raider: Definitive Edition (Update `1.0.1` / `v65536`)
 - **Linux PC Builder (`scripts/pack_android.py`, `scripts/pack_dump.py`, `peanuts/scripts/peanuts-build.sh`)**: Prepare game packs and shaders on Linux.
-- **Minimal Barebones Engine Shell (`android/app/src/main/java/dev/nxnative/android/MainActivity.java`)**: Zero-branding Activity with three core actions (Set `prod.keys`, Pick NSP/XCI & Build In-App, List & Launch Prepared Games into `GameActivity`). Fork or replace `MainActivity` with your own game-specific UI.
 
-## Quick Start (Linux Host -> Android APK)
-
+## Quick Start (Linux Host → Android APK)
 1. **Stage the on-device Android build engine** (requires Android NDK, `zsh`, CMake, Ninja, `.NET 10 SDK`):
-   ```sh
+   ```bash
    export ANDROID_NDK_HOME=~/android-sdk/ndk/28.2.13676358
    peanuts/scripts/ondevice-stage.sh /path/to/ondevice-work all
    ```
-2. **Build the Android APK** (with the real on-device builder + generic `libnxhost.so`):
-   ```sh
-   cd android/app
-   ./gradlew assembleDebug -PnxPackStage=/path/to/ondevice-work/stage
+2. **Choose your target game profile** in `android/app/gradle.properties` (or pass `-PnxGames=<TITLE_ID>`):
+   ```properties
+   nxGames=0100E21011446000
    ```
-   *(For shell/UI iteration without staging the on-device engine, pass `-PnxPackEngine=fake`.)*
+   *(Use `0100092021C80000` for Tomb Raider: Definitive Edition, or drop your own profile into `dm/games/<TITLE_ID>/`.)*
+3. **Build the standalone Android APK**:
+   ```bash
+   cd android
+   ./gradlew assembleDebug -PnxOnDeviceStage=/path/to/ondevice-work/stage
+   ```
+   GitHub Actions CI builds the standalone APK automatically via `.github/workflows/build-standalone-apk.yml`.
 
-## Adding & Optimizing a New Game
-1. Create `dm/games/<16-HEX-TITLE-ID>/game.tsv` (or generate a starting point with `dm/games/profile_guess.py`).
-2. Compile a runtime profile with `dm/peanuts/profile/gen_runtime_profile.py` (for the generic host, bundled locally in APK assets or loaded from `<pack>/profile.bin`) or build a per-title host with `./gradlew assembleDebug -PnxGames=<TITLE_ID>`.
-3. Pack on Linux with `peanuts/scripts/peanuts-build.sh` / `scripts/pack_android.py`, or build directly in-app on Android via `BuildPipeline`.
-
-## Building Your Own UI
-- **Entry point**: Replace or extend `android/app/src/main/java/dev/nxnative/android/MainActivity.java`.
-- **In-app build API**: `dev.peanuts.build.BuildPipeline`, `BuildRequest`, `BuildListener`, and `ImporterPort`.
-- **Game runtime**: Launch `dev.nxnative.android.GameActivity` with `title_id`, `name`, `game`, and `pack` extras (or via `FrontendLaunch`).
-
-## Documentation
-- [Android Engine & NDK Build](android/README.md)
-- [Game Profiles (`dm/games/`)](dm/games/README.md)
-- [Architecture](peanuts-docs/project/ARCHITECTURE.md)
-- [On-Device & Host Builder](peanuts-docs/development/BUILDER.md)
-- [Incremental Shader & Rewrite Reuse](peanuts-docs/development/INCREMENTAL-BUILD.md)
-- [Direct NSP/XCI RomFS Streaming](peanuts-docs/development/NSP-DIRECT.md)
-- [Rewriter Reference](peanuts-docs/reference/rewriter.md) · [Shaders Reference](peanuts-docs/reference/shaders.md) · [Packing Reference](peanuts-docs/reference/packing.md)
+## Customizing for Your Own Game Fork
+See [`docs/STANDALONE_UI_GUIDE.md`](docs/STANDALONE_UI_GUIDE.md) for the complete fork checklist (`ui_config.json`, Gradle properties, custom cover art, accent themes, controller navigation, and profile wiring).
