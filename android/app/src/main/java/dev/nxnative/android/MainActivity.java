@@ -207,8 +207,9 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
             new ActivityResultContracts.OpenDocument(),
             uri -> {
                 if (uri == null) return;
-                GpuDriver.picked(this, uri);
-                if (uiHandle != null) uiHandle.requestRefresh();
+                GpuDriver.picked(this, uri, () -> {
+                    if (uiHandle != null) uiHandle.requestRefresh();
+                });
             }
     );
 

@@ -275,7 +275,11 @@ final class GpuDriver {
 
     /** The picker's result (MainActivity.onActivityResult) */
     static void picked(Activity a, Uri uri) {
+        picked(a, uri, null);
+    }
+
+    static void picked(Activity a, Uri uri, Runnable onDone) {
         String last = uri.getLastPathSegment();
-        installInBackground(a, last == null ? "the driver" : last.replaceAll(".*[/:]", ""), () -> install(a, uri), null);
+        installInBackground(a, last == null ? "the driver" : last.replaceAll(".*[/:]", ""), () -> install(a, uri), onDone);
     }
 }
