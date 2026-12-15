@@ -195,7 +195,7 @@ fun InGameDrawerOverlay(
                                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End + WindowInsetsSides.Top + WindowInsetsSides.Bottom))
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
                         ) {
-                            // Peanuts Native Header: compact single-line title + close X
+                            // Peanuts Engine Header: compact single-line title + close X
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -226,7 +226,7 @@ fun InGameDrawerOverlay(
 
                             Spacer(Modifier.height(6.dp))
 
-                            // Peanuts Native 4-Tab Bar: solid accent fill + dark text when selected
+                            // Peanuts Engine 4-Tab Bar: solid accent fill + dark text when selected
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -282,7 +282,7 @@ fun InGameDrawerOverlay(
                             Spacer(Modifier.height(8.dp))
                             HorizontalDivider(color = tokens.colors.borderSubtle.copy(alpha = 0.7f))
 
-                            // Scrollable Flat Tab Body (Peanuts Native style)
+                            // Scrollable Flat Tab Body (Peanuts Engine style)
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
@@ -365,7 +365,7 @@ private fun PerfTabContent(
     val context = LocalContext.current
     val tokens = LocalPeanutsTheme.current
 
-    // Frame Rate Cap (Live) — single-row Peanuts Native segmented strip
+    // Frame Rate Cap (Live) — single-row Peanuts Engine segmented strip
     if (snap.fpsCaps.isNotEmpty()) {
         DrawerCard("Frame Rate Cap") {
             Row(
