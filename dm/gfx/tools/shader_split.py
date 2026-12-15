@@ -1384,6 +1384,18 @@ def ttdat_shaders(path, rel, ents, out):
             except ValueError as x: print(f'[RED] /{rel}/{e[0]}: {x}; not scanned', flush=True); continue
             scan_blob(d, f'/{rel}/{e[0]}', out)
 
+# PEANUTS: Tomb Raider: Definitive Edition's TAFS v3 .tiger sets (tiger_reader.py).
+TIGER = 'Tomb Raider TAFS'
+def tiger_jobs(files):
+    """The DRM type=9 shader locators of every TAFS v3 .tiger set, grouped by the part that stores them."""
+    import tiger_reader
+    return tiger_reader.jobs(files, TIGER)
+
+def tiger_shaders(path, rel, locators, out):
+    """One .tiger part's CDRM-compressed DRM type=9 sections, each shader appended as (where, stage, control, code)."""
+    import tiger_reader
+    tiger_reader.shaders(path, rel, locators, out)
+
 # PEANUTS: Split Diablo III packages by byte range.
 D3CPK = b'D3CPK'   # job tag of a Diablo III package's byte range (d3cpk_jobs)
 def d3cpk_jobs(files, parts=64):
@@ -3938,7 +3950,7 @@ def pixel_input_cover(shaders):
     return cover
 
 # PEANUTS: Diablo III records contain one stage each; Big Ant's blob pairs its vertex and pixel shaders only per draw (AO Tennis 2: 178 vertex, 1,815 pixel, no pair table).
-SINGLE_STAGE = ('#GLSLC@', '#VIPER', '#UE', '#MTSPK@', '#MGFX@', '#NLG', '#PGSO', '#NNDX', '#RAW@', '#TFXO@', '#NEEDLE@', '#SNOWDROP@', '#PHYRE@', '#SUMO@', '#NVNSH@', '#D3@', '#BIGANT@') + shader_readers.SINGLE_STAGE   # sources whose every shader is a program of one stage: GLSLC outputs, Unreal's shader records, MT Framework's shader package (BNSH variations, Unity programs, MSHD and SDF pair theirs);
+SINGLE_STAGE = ('#GLSLC@', '#VIPER', '#UE', '#MTSPK@', '#MGFX@', '#NLG', '#PGSO', '#NNDX', '#RAW@', '#TFXO@', '#NEEDLE@', '#SNOWDROP@', '#PHYRE@', '#SUMO@', '#NVNSH@', '#TIGER@', '#D3@', '#BIGANT@') + shader_readers.SINGLE_STAGE   # sources whose every shader is a program of one stage: GLSLC outputs, Unreal's shader records, MT Framework's shader package (BNSH variations, Unity programs, MSHD and SDF pair theirs);
 # Unreal Engine 3's shader caches (ue3_shaders, '#UE3@'); MonoGame's effects, whose passes may name no vertex shader and keep the one bound (Celeste: 10 of its 13 effects draw through SpriteBatch's vertex shader, which is in main); Next Level Games'
 # archives (Luigi's Mansion 3 makes 5,317 programs of one stage each at boot); PlatinumGames' shader objects (Bayonetta 3: one stage each, pg_shader); control sections loose in main
 # (Advance Wars 1+2: Re-Boot Camp's Bink shaders, raw_shaders), which no file pairs; YEBIS's effect file (tfxo_shaders); and Sumo's Ninty_NX descriptors and NVNsh records, one stage
@@ -4473,6 +4485,9 @@ def scan_file_in(args):
     # the archive and container readers, by their magics: shader_readers.py (one ssr_<name>.py each), in the order they had here
     if len(args) > 2 and args[2][0] == TTARCH2:   # chunks of a Telltale .ttarch2 (ttarch2_jobs)
         ttarch2_shaders(path, rel, args[2][1], args[2][2], args[2][3], found)
+        return rel, uniq_keys(found), var_pairs(found), trees
+    if len(args) > 2 and args[2][0] == TIGER:   # PEANUTS: DRM type=9 sections of a Tomb Raider .tiger part (tiger_jobs)
+        tiger_shaders(path, rel, args[2][1], found)
         return rel, uniq_keys(found), var_pairs(found), trees
     if (res := shader_readers.scan(_SS, path, rel, head, args, found, trees)) is not None: return res
     # a file read whole: one of LARGE_FILE bytes or more is read by one worker at a time (LARGE_LOCK). Orbitals Deluxe Edition has a 6.4 GB IoStore container and
@@ -5512,7 +5527,8 @@ def scan_jobs(files, want=None, mains=(), nros=(), ue_archived=False):   # PEANU
     bl_jobs, bls = shader_readers.ssr_bl.jobs(files, mains)   # PEANUTS: Tactics Ogre: Reborn's scrambled BL Shader.dat archive
     tg_jobs, tgs = shader_readers.ssr_tiger.jobs(_SS, by_head)   # Tomb Raider: Definitive Edition's TAFS .tiger sets
     # PEANUTS: Schedule package ranges alongside other split jobs.
-    big += pak_jobs + tr_jobs + ue_jobs + bd_jobs + arc_jobs + pz_jobs + ck_jobs + d3_jobs + cr_jobs + zp_jobs + ah_jobs + fb_jobs + pd_jobs + mv_jobs + tt_jobs + t2_jobs + bl_jobs + vc_jobs + tg_jobs   # PEANUTS: + mv_jobs, + tt_jobs
+    tg_jobs, tgs = tiger_jobs(by_head)   # PEANUTS: Tomb Raider: Definitive Edition's TAFS v3 .tiger sets
+    big += pak_jobs + tr_jobs + ue_jobs + bd_jobs + arc_jobs + pz_jobs + ck_jobs + d3_jobs + cr_jobs + zp_jobs + ah_jobs + fb_jobs + pd_jobs + mv_jobs + tt_jobs + t2_jobs + bl_jobs + vc_jobs + tg_jobs + tg_jobs   # PEANUTS: + mv_jobs, + tt_jobs
     ue_skip = ue_archived_files(files, uep) if ue_archived else set()   # PEANUTS
     if ue_skip and want is None:
         print(f'split: {len(ue_skip):,} Unreal paks and containers ({sum(os.path.getsize(p) for p in ue_skip) / 2**30:.1f} GB) are not read: their shaders are in the decoded shader code archives', flush=True)

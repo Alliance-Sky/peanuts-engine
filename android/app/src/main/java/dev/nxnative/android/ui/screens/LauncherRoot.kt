@@ -1,5 +1,6 @@
 package dev.nxnative.android.ui.screens
 
+import androidx.compose.ui.focus.onFocusChanged
 import android.app.Activity
 import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedContent
@@ -463,13 +464,41 @@ private fun SingleGameSetupStage(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Column(
             modifier = Modifier
                 .weight(1f)
+                .widthIn(max = 680.dp)
+                .fillMaxWidth()
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            if (profile != null && profile.name.isNotBlank()) {
+                val targetDetail = buildString {
+                    append("Target: ")
+                    append(profile.name)
+                    if (state.updateRequired && profile.supportedVersionsLabel.isNotBlank()) {
+                        append("  •  Update v")
+                        append(profile.supportedVersionsLabel)
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = tokens.colors.surfaceElevated,
+                    border = BorderStroke(1.dp, tokens.colors.accent.copy(alpha = 0.35f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = targetDetail,
+                        style = tokens.telemetrySmallStyle,
+                        color = tokens.colors.accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    )
+                }
+            }
 
             SetupItemRow(
                 icon = Icons.Filled.Security,
@@ -1155,7 +1184,9 @@ private fun SetupItemRow(
     onClick: () -> Unit,
 ) {
     val tokens = LocalPeanutsTheme.current
+    var isFocused by remember { mutableStateOf(false) }
     val borderColor = when {
+        isFocused -> tokens.colors.accent
         isError -> tokens.colors.statusError.copy(alpha = 0.75f)
         completed -> tokens.colors.statusReady.copy(alpha = 0.45f)
         else -> tokens.colors.borderSubtle
@@ -1168,9 +1199,11 @@ private fun SetupItemRow(
     Surface(
         onClick = onClick,
         shape = MaterialTheme.shapes.medium,
-        color = tokens.colors.surface,
-        border = BorderStroke(1.dp, borderColor),
-        modifier = Modifier.fillMaxWidth(),
+        color = if (isFocused) tokens.colors.surfaceElevated else tokens.colors.surface,
+        border = BorderStroke(if (isFocused) 2.dp else 1.dp, borderColor),
+        modifier = Modifier
+            .fillMaxWidth()
+            .onFocusChanged { isFocused = it.isFocused },
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),

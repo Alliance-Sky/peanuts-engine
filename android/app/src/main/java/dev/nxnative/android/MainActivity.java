@@ -9,6 +9,10 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
 import android.provider.DocumentsContract;
+import android.content.Context;
+import android.os.storage.StorageManager;
+import android.os.storage.StorageVolume;
+import android.provider.MediaStore;
 import android.provider.OpenableColumns;
 import android.provider.Settings;
 import android.util.Log;
@@ -572,7 +576,8 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
 
         File dir = resolveTreePath(treeUri);
         if (dir == null || !dir.isDirectory()) {
-            rejectRow(kind, "Could not resolve folder path on shared storage.");
+            String auth = treeUri.getAuthority();
+            rejectRow(kind, "Could not resolve folder path on shared storage" + (auth != null && !auth.isEmpty() ? " (" + auth + "). Try selecting it from Internal Storage or SD Card." : "."));
             return;
         }
 
@@ -946,7 +951,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
         runOnUiThread(() -> {
             if (uiHandle != null) {
                 uiHandle.setRowError(row, message);
-                uiHandle.setBuildProgress(false, false, 0, message, true);
+                uiHandle.setVerifying(false, "");
                 uiHandle.requestRefresh();
             }
             Toast.makeText(this, message, Toast.LENGTH_LONG).show();
@@ -1026,21 +1031,190 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
         }
     }
 
-    private static File resolveTreePath(Uri treeUri) {
+    private File resolveTreePath(Uri treeUri) {
+        return resolveTreePath(this, treeUri);
+    }
+
+    private static File resolveTreePath(Context ctx, Uri treeUri) {
+        if (treeUri == null) return null;
         try {
-            String docId = DocumentsContract.getTreeDocumentId(treeUri);
-            if (docId == null) return null;
-            int colon = docId.indexOf(':');
-            if (colon < 0) return null;
-            String volume = docId.substring(0, colon);
-            String rel = docId.substring(colon + 1);
-            if ("primary".equalsIgnoreCase(volume)) {
-                return new File(Environment.getExternalStorageDirectory(), rel);
+            if ("file".equalsIgnoreCase(treeUri.getScheme())) {
+                String p = treeUri.getPath();
+                if (p != null && !p.isEmpty()) {
+                    File f = new File(p);
+                    if (f.isDirectory()) return f;
+                }
             }
-            return new File("/storage/" + volume, rel);
+
+            String authority = treeUri.getAuthority();
+            String docId = null;
+            try {
+                docId = DocumentsContract.getTreeDocumentId(treeUri);
+            } catch (Exception ignored) {
+                try {
+                    docId = DocumentsContract.getDocumentId(treeUri);
+                } catch (Exception ignored2) {}
+            }
+
+            if (docId != null && !docId.isEmpty()) {
+                // 1. Direct absolute path or raw:<abs_path> (Downloads provider / OEM pickers)
+                if (docId.startsWith("raw:")) {
+                    File f = new File(docId.substring(4));
+                    if (f.isDirectory()) return f;
+                }
+                if (docId.startsWith("/")) {
+                    File f = new File(docId);
+                    if (f.isDirectory()) return f;
+                }
+
+                // 2. Downloads root or MediaStore Downloads ID (msd:<id> / numeric)
+                if ("downloads".equalsIgnoreCase(docId)) {
+                    File dl = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                    if (dl != null && dl.isDirectory()) return dl;
+                }
+                if ("com.android.providers.downloads.documents".equals(authority)) {
+                    String numId = null;
+                    if (docId.startsWith("msd:") || docId.startsWith("msf:")) {
+                        numId = docId.substring(4);
+                    } else if (docId.matches("\\d+")) {
+                        numId = docId;
+                    }
+                    if (numId != null && ctx != null) {
+                        File resolved = queryMediaStoreDirById(ctx, numId);
+                        if (resolved != null && resolved.isDirectory()) return resolved;
+                    }
+                }
+
+                // 3. Standard <volume>:<relative_path> format
+                int colon = docId.indexOf(':');
+                if (colon >= 0) {
+                    String volume = docId.substring(0, colon);
+                    String rel = docId.substring(colon + 1);
+                    while (rel.startsWith("/")) rel = rel.substring(1);
+
+                    if ("primary".equalsIgnoreCase(volume) || "0".equals(volume)) {
+                        File base = Environment.getExternalStorageDirectory();
+                        File f = rel.isEmpty() ? base : new File(base, rel);
+                        if (f.isDirectory()) return f;
+                    } else if ("home".equalsIgnoreCase(volume)) {
+                        // Android "Documents" shortcut maps to primary Documents/<rel>
+                        File docs = new File(Environment.getExternalStorageDirectory(), Environment.DIRECTORY_DOCUMENTS);
+                        File f = rel.isEmpty() ? docs : new File(docs, rel);
+                        if (f.isDirectory()) return f;
+                    }
+
+                    // 4. Resolve SD card / USB OTG / OEM volumes via StorageManager (API 30+)
+                    if (ctx != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        StorageManager sm = (StorageManager) ctx.getSystemService(Context.STORAGE_SERVICE);
+                        if (sm != null) {
+                            for (StorageVolume sv : sm.getStorageVolumes()) {
+                                File dir = sv.getDirectory();
+                                if (dir == null) continue;
+                                String uuid = sv.getUuid();
+                                boolean match = (uuid != null && volume.equalsIgnoreCase(uuid))
+                                        || volume.equalsIgnoreCase(dir.getName())
+                                        || (sv.isPrimary() && "primary".equalsIgnoreCase(volume));
+                                if (match) {
+                                    File f = rel.isEmpty() ? dir : new File(dir, rel);
+                                    if (f.isDirectory()) return f;
+                                }
+                            }
+                        }
+                    }
+
+                    // 5. Fallback mount roots
+                    String[] roots = new String[]{"/storage/" + volume, "/mnt/media_rw/" + volume};
+                    for (String root : roots) {
+                        File f = rel.isEmpty() ? new File(root) : new File(root, rel);
+                        if (f.isDirectory()) return f;
+                    }
+                }
+
+                // 6. Query provider _data or _display_name fallback (third-party file managers / Downloads)
+                if (ctx != null) {
+                    File fromProvider = queryTreeProviderFallback(ctx, treeUri, docId, authority);
+                    if (fromProvider != null && fromProvider.isDirectory()) return fromProvider;
+                }
+            }
+
+            // 7. Last resort: extract embedded /storage/ or /sdcard/ path from URI path
+            String uriPath = treeUri.getPath();
+            if (uriPath != null) {
+                int idx = uriPath.indexOf("/storage/");
+                if (idx < 0) idx = uriPath.indexOf("/sdcard/");
+                if (idx >= 0) {
+                    File f = new File(uriPath.substring(idx));
+                    if (f.isDirectory()) return f;
+                }
+            }
+
+            Log.w("nxnative", "resolveTreePath failed: uri=" + treeUri + " authority=" + authority + " docId=" + docId);
+            return null;
         } catch (Exception e) {
+            Log.w("nxnative", "resolveTreePath error for " + treeUri + ": " + e.getMessage());
             return null;
         }
+    }
+
+    private static File queryMediaStoreDirById(Context ctx, String id) {
+        Uri[] uris = new Uri[]{
+                MediaStore.Files.getContentUri("external")
+        };
+        String[] proj = new String[]{"_data", MediaStore.MediaColumns.RELATIVE_PATH, MediaStore.MediaColumns.DISPLAY_NAME};
+        for (Uri u : uris) {
+            try (Cursor c = ctx.getContentResolver().query(u, proj, "_id=?", new String[]{id}, null)) {
+                if (c != null && c.moveToFirst()) {
+                    int dataIdx = c.getColumnIndex("_data");
+                    if (dataIdx >= 0) {
+                        String data = c.getString(dataIdx);
+                        if (data != null && !data.isEmpty()) {
+                            File f = new File(data);
+                            if (f.isDirectory()) return f;
+                        }
+                    }
+                    int relIdx = c.getColumnIndex(MediaStore.MediaColumns.RELATIVE_PATH);
+                    int nameIdx = c.getColumnIndex(MediaStore.MediaColumns.DISPLAY_NAME);
+                    String rel = relIdx >= 0 ? c.getString(relIdx) : null;
+                    String name = nameIdx >= 0 ? c.getString(nameIdx) : null;
+                    if (rel != null && name != null) {
+                        File f = new File(new File(Environment.getExternalStorageDirectory(), rel), name);
+                        if (f.isDirectory()) return f;
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+        return null;
+    }
+
+    private static File queryTreeProviderFallback(Context ctx, Uri treeUri, String docId, String authority) {
+        try {
+            Uri docUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId);
+            try (Cursor c = ctx.getContentResolver().query(
+                    docUri,
+                    new String[]{"_data", DocumentsContract.Document.COLUMN_DISPLAY_NAME},
+                    null, null, null)) {
+                if (c != null && c.moveToFirst()) {
+                    int dataIdx = c.getColumnIndex("_data");
+                    if (dataIdx >= 0) {
+                        String data = c.getString(dataIdx);
+                        if (data != null && !data.isEmpty()) {
+                            File f = new File(data);
+                            if (f.isDirectory()) return f;
+                        }
+                    }
+                    int nameIdx = c.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME);
+                    if (nameIdx >= 0 && "com.android.providers.downloads.documents".equals(authority)) {
+                        String name = c.getString(nameIdx);
+                        if (name != null && !name.isEmpty()) {
+                            File dl = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+                            File candidate = new File(dl, name);
+                            if (candidate.isDirectory()) return candidate;
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+        return null;
     }
 
     // ---- ADB Control & FrontendLaunch Intents ----

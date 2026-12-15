@@ -1,5 +1,6 @@
 package dev.nxnative.android.ui.screens
 
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -677,6 +678,7 @@ fun GpuDriverSettingsScreen(
     var onlineError by remember { mutableStateOf<String?>(null) }
     var installingAssetName by remember { mutableStateOf<String?>(null) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
+    var releaseSearch by rememberSaveable { mutableStateOf("") }
 
     fun reload() {
         localTick++
@@ -748,11 +750,35 @@ fun GpuDriverSettingsScreen(
 
                 // Installed Drivers Card
                 GfxSectionCard(title = "Installed Drivers") {
-                    Text(
-                        "Active: ${snap.activeDriverLabel} (applies on next game start)",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = tokens.colors.textSecondary,
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                "Active: ${snap.activeDriverLabel}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = tokens.colors.textPrimary,
+                            )
+                            Text(
+                                "Applies on next game start (triggers Preparing Shaders on first run)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tokens.colors.textSecondary,
+                            )
+                        }
+                        if (snap.selectedDriverFolder != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    GraphicsBridge.selectDriver(context, titleId, null)
+                                    statusMessage = "Reset to System Default driver."
+                                    reload()
+                                },
+                            ) {
+                                Text("Reset to System")
+                            }
+                        }
+                    }
                     GfxRadioRow(
                         label = "System Default",
                         detail = "Use your device's built-in Vulkan driver",
@@ -1031,6 +1057,69 @@ fun OverlaySettingsScreen(
                             reload()
                         },
                     )
+                }
+
+                GfxSectionCard(title = "HUD Style & Position") {
+                    val currentStyle = remember(localTick, refreshTick) { GraphicsBridge.hudStyle(context) }
+                    val currentCorner = remember(localTick, refreshTick) { GraphicsBridge.hudCorner(context) }
+                    Text(
+                        "Layout Style",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.colors.textSecondary,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        listOf("table" to "Full Table", "pill" to "Compact 1-Line Pill", "classic" to "Classic").forEach { (key, label) ->
+                            FilterChip(
+                                selected = currentStyle == key,
+                                enabled = snap.overlayEnabled,
+                                onClick = {
+                                    GraphicsBridge.setHudStyle(context, key)
+                                    reload()
+                                },
+                                label = { Text(label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = tokens.colors.accent.copy(alpha = 0.2f),
+                                    selectedLabelColor = tokens.colors.accent,
+                                ),
+                            )
+                        }
+                    }
+                    GfxDivider()
+                    Text(
+                        "Screen Position",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.colors.textSecondary,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        listOf(
+                            "tl" to "Top-Left",
+                            "tc" to "Top-Center",
+                            "tr" to "Top-Right",
+                            "bl" to "Bottom-Left",
+                            "bc" to "Bottom-Center",
+                            "br" to "Bottom-Right",
+                        ).forEach { (key, label) ->
+                            FilterChip(
+                                selected = currentCorner == key,
+                                enabled = snap.overlayEnabled,
+                                onClick = {
+                                    GraphicsBridge.setHudCorner(context, key)
+                                    reload()
+                                },
+                                label = { Text(label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = tokens.colors.accent.copy(alpha = 0.2f),
+                                    selectedLabelColor = tokens.colors.accent,
+                                ),
+                            )
+                        }
+                    }
                 }
 
                 GfxSectionCard(title = "Visible Metrics") {

@@ -1,5 +1,8 @@
 package dev.nxnative.android.ui.ingame
 
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.KeyEventType
 import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -183,7 +186,27 @@ fun InGameDrawerOverlay(
                 Surface(
                     modifier = Modifier
                         .fillMaxHeight()
-                        .width(drawerWidth),
+                        .width(drawerWidth)
+                        .onPreviewKeyEvent { ev ->
+                            if (ev.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                            val tabs = DrawerTab.values().toList()
+                            val idx = tabs.indexOf(tab)
+                            when (ev.nativeKeyEvent.keyCode) {
+                                android.view.KeyEvent.KEYCODE_BUTTON_L1 -> {
+                                    tab = tabs[(idx - 1 + tabs.size) % tabs.size]
+                                    true
+                                }
+                                android.view.KeyEvent.KEYCODE_BUTTON_R1 -> {
+                                    tab = tabs[(idx + 1) % tabs.size]
+                                    true
+                                }
+                                android.view.KeyEvent.KEYCODE_BUTTON_B -> {
+                                    actions.closeDrawer()
+                                    true
+                                }
+                                else -> false
+                            }
+                        },
                     color = tokens.colors.canvas.copy(alpha = 0.96f),
                     border = BorderStroke(1.dp, tokens.colors.borderSubtle),
                     shape = RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp),
@@ -553,6 +576,53 @@ private fun PerfTabContent(
             },
         )
         if (snap.overlayMaster) {
+            val hudPrefs = remember(context) { context.getSharedPreferences("launcher", android.content.Context.MODE_PRIVATE) }
+            var hudStyle by remember(snap) { mutableStateOf(hudPrefs.getString("pn_overlay_style", "table") ?: "table") }
+            var hudCorner by remember(snap) {
+                val def = if (hudStyle == "pill") "tc" else "tr"
+                mutableStateOf(hudPrefs.getString("pn_overlay_corner", def) ?: def)
+            }
+            DrawerDivider()
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                listOf("table" to "Table", "pill" to "Compact Pill", "classic" to "Classic").forEach { (key, label) ->
+                    FilterChip(
+                        selected = hudStyle == key,
+                        onClick = {
+                            hudStyle = key
+                            hudPrefs.edit().putString("pn_overlay_style", key).apply()
+                            onChanged()
+                        },
+                        label = { Text(label) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = tokens.colors.accent.copy(alpha = 0.22f),
+                            selectedLabelColor = tokens.colors.accent,
+                        ),
+                    )
+                }
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                listOf("tl" to "TL", "tc" to "TC", "tr" to "TR", "bl" to "BL", "bc" to "BC", "br" to "BR").forEach { (key, label) ->
+                    FilterChip(
+                        selected = hudCorner == key,
+                        onClick = {
+                            hudCorner = key
+                            hudPrefs.edit().putString("pn_overlay_corner", key).apply()
+                            onChanged()
+                        },
+                        label = { Text(label) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = tokens.colors.accent.copy(alpha = 0.22f),
+                            selectedLabelColor = tokens.colors.accent,
+                        ),
+                    )
+                }
+            }
             DrawerDivider()
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),

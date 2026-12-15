@@ -1,5 +1,12 @@
 package dev.nxnative.android.ui.screens
 
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -159,9 +166,20 @@ fun SettingsHubScreen(
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     SETTINGS_CATEGORIES.forEachIndexed { idx, cat ->
+                        var rowFocused by remember { mutableStateOf(false) }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .onFocusChanged { rowFocused = it.isFocused }
+                                .then(
+                                    if (rowFocused) {
+                                        Modifier
+                                            .background(tokens.colors.accent.copy(alpha = 0.12f))
+                                            .border(1.5.dp, tokens.colors.accent, RoundedCornerShape(8.dp))
+                                    } else {
+                                        Modifier
+                                    },
+                                )
                                 .clickable { onSelectCategory(cat.route) }
                                 .padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,

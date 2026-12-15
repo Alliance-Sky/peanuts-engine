@@ -243,7 +243,8 @@ public final class GameActivity extends androidx.activity.ComponentActivity impl
     private boolean prewarming;
     private FrameLayout prewarmCover;
     private android.widget.ProgressBar prewarmBar;
-    private TextView prewarmPctView, prewarmCountView;
+    private TextView prewarmPctView, prewarmCountView, prewarmMetaView;
+    private long prewarmStartMs;
 
     private void showPrewarmCover(int done, int total) {
         if (rootView == null) return;
@@ -329,6 +330,43 @@ public final class GameActivity extends androidx.activity.ComponentActivity impl
             statsRow.addView(prewarmCountView);
             card.addView(statsRow, rlp);
 
+            android.widget.LinearLayout footerRow = new android.widget.LinearLayout(this);
+            footerRow.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+            footerRow.setGravity(Gravity.CENTER_VERTICAL);
+            android.widget.LinearLayout.LayoutParams flp = new android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT);
+            flp.topMargin = Math.round(14 * dp);
+
+            prewarmMetaView = new TextView(this);
+            prewarmMetaView.setTextColor(0xFF7D8796);
+            prewarmMetaView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11);
+            footerRow.addView(prewarmMetaView, new android.widget.LinearLayout.LayoutParams(0,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView cancelBtn = new TextView(this);
+            cancelBtn.setText("Cancel");
+            cancelBtn.setTextColor(0xFFD5DCE6);
+            cancelBtn.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 12);
+            cancelBtn.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+            int cPadH = Math.round(14 * dp), cPadV = Math.round(6 * dp);
+            cancelBtn.setPadding(cPadH, cPadV, cPadH, cPadV);
+            android.graphics.drawable.GradientDrawable cancelBg = new android.graphics.drawable.GradientDrawable();
+            cancelBg.setColor(0xFF1F2633);
+            cancelBg.setCornerRadius(10 * dp);
+            cancelBg.setStroke(Math.max(1, Math.round(dp)), 0xFF344056);
+            cancelBtn.setBackground(cancelBg);
+            cancelBtn.setOnClickListener(v -> {
+                ui.removeCallbacks(prewarmPoll);
+                prewarming = false;
+                hidePrewarmCover();
+                finish();
+            });
+            footerRow.addView(cancelBtn);
+            card.addView(footerRow, flp);
+
+            prewarmStartMs = android.os.SystemClock.elapsedRealtime();
+
             int screenW = getResources().getDisplayMetrics().widthPixels;
             int cardW = Math.min(Math.round(420 * dp), Math.round(screenW * 0.88f));
             FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(cardW, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
@@ -345,6 +383,16 @@ public final class GameActivity extends androidx.activity.ComponentActivity impl
         }
         if (prewarmPctView != null) prewarmPctView.setText(total > 0 ? (pct + " %") : "Starting…");
         if (prewarmCountView != null) prewarmCountView.setText(total > 0 ? (done + " / " + total + " pipelines") : "");
+        if (prewarmMetaView != null) {
+            long elapsedSec = Math.max(0L, (android.os.SystemClock.elapsedRealtime() - prewarmStartMs) / 1000L);
+            String elapsed = String.format(java.util.Locale.US, "%d:%02d", elapsedSec / 60L, elapsedSec % 60L);
+            if (elapsedSec > 0 && done > 0) {
+                long rate = Math.max(1L, done / elapsedSec);
+                prewarmMetaView.setText("Elapsed " + elapsed + "  •  " + rate + "/s");
+            } else {
+                prewarmMetaView.setText("Elapsed " + elapsed);
+            }
+        }
     }
 
     private void hidePrewarmCover() {
@@ -355,6 +403,8 @@ public final class GameActivity extends androidx.activity.ComponentActivity impl
         prewarmBar = null;
         prewarmPctView = null;
         prewarmCountView = null;
+        prewarmMetaView = null;
+        prewarmStartMs = 0L;
     }
 
     private void prewarmTick() {
