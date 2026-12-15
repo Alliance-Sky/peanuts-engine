@@ -78,6 +78,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
+import dev.nxnative.android.InGameBridge
+import dev.nxnative.android.InGameHostActions
+import dev.nxnative.android.InGameSnapshot
 import dev.nxnative.android.ui.config.UiConfigLoader
 import dev.nxnative.android.ui.theme.LocalPeanutsTheme
 import dev.nxnative.android.ui.theme.PeanutsTheme
@@ -298,7 +301,7 @@ fun InGameDrawerOverlay(
                                     )
                                     DrawerTab.CHEATS -> CheatsAmiiboTabContent(
                                         snap = snap,
-                                        actions = actions,
+                                        onStatus = { statusBanner = it },
                                         onChanged = { localTick++ },
                                     )
                                     DrawerTab.GENERAL -> GeneralTabContent(
