@@ -11,6 +11,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -919,21 +920,17 @@ private fun SingleGameReadyStage(
         ?: cfg.targetTitleId
 
     val iconBitmap by rememberGameIconBitmap(game?.iconPath ?: "", titleId, game?.gameDir ?: "")
-    val coverSize = if (posture.isDualPaneRecommended) 190.dp else 250.dp
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 20.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = 460.dp)
-                .fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val wideLandscape = maxWidth >= 600.dp && maxWidth > maxHeight
+        val coverSize = when {
+            wideLandscape && maxHeight < 440.dp -> 176.dp
+            wideLandscape -> 216.dp
+            posture.isDualPaneRecommended -> 190.dp
+            else -> 250.dp
+        }
+
+        val coverCard: @Composable () -> Unit = {
             Box(contentAlignment = Alignment.TopEnd) {
                 GameThumbnail(
                     bitmap = iconBitmap,
@@ -957,95 +954,134 @@ private fun SingleGameReadyStage(
                     )
                 }
             }
+        }
 
-            Spacer(Modifier.height(20.dp))
-
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                color = tokens.colors.textPrimary,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-
-            Spacer(Modifier.height(8.dp))
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+        val infoAndActions: @Composable (Boolean) -> Unit = { alignStart ->
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = if (alignStart) Alignment.Start else Alignment.CenterHorizontally,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(18.dp)
-                        .clip(CircleShape)
-                        .background(tokens.colors.statusReady),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Check,
-                        contentDescription = null,
-                        tint = Color.Black,
-                        modifier = Modifier.size(12.dp),
-                    )
-                }
                 Text(
-                    text = "Ready",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    text = title,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
                     color = tokens.colors.textPrimary,
+                    textAlign = if (alignStart) TextAlign.Start else TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                if (titleId.isNotBlank()) {
+
+                Spacer(Modifier.height(8.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(tokens.colors.statusReady),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Check,
+                            contentDescription = null,
+                            tint = Color.Black,
+                            modifier = Modifier.size(12.dp),
+                        )
+                    }
                     Text(
-                        text = titleId,
-                        style = tokens.telemetrySmallStyle,
-                        color = tokens.colors.textSecondary,
+                        text = "Ready",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = tokens.colors.textPrimary,
                     )
+                    if (titleId.isNotBlank()) {
+                        Text(
+                            text = titleId,
+                            style = tokens.telemetrySmallStyle,
+                            color = tokens.colors.textSecondary,
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(if (wideLandscape) 20.dp else 24.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Button(
+                        onClick = {
+                            if (game != null) {
+                                actions.onPlayGame(game.titleId, game.name, game.gameDir, game.packDir)
+                            }
+                        },
+                        enabled = game != null,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = tokens.colors.accent,
+                            contentColor = Color.Black,
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(52.dp),
+                    ) {
+                        Icon(Icons.Filled.PlayArrow, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Play", fontWeight = FontWeight.SemiBold)
+                    }
+
+                    FilledTonalButton(
+                        onClick = onOpenSettings,
+                        shape = RoundedCornerShape(16.dp),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = tokens.colors.surfaceElevated,
+                            contentColor = tokens.colors.textPrimary,
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(52.dp),
+                    ) {
+                        Icon(Icons.Filled.Settings, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Settings", fontWeight = FontWeight.Medium)
+                    }
                 }
             }
+        }
 
-            Spacer(Modifier.height(24.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Button(
-                    onClick = {
-                        if (game != null) {
-                            actions.onPlayGame(game.titleId, game.name, game.gameDir, game.packDir)
-                        }
-                    },
-                    enabled = game != null,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = tokens.colors.accent,
-                        contentColor = Color.Black,
-                    ),
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 20.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (wideLandscape) {
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .height(54.dp),
+                        .widthIn(max = 760.dp)
+                        .fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(28.dp),
                 ) {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Play", fontWeight = FontWeight.SemiBold)
+                    coverCard()
+                    Box(modifier = Modifier.weight(1f)) {
+                        infoAndActions(true)
+                    }
                 }
-
-                FilledTonalButton(
-                    onClick = onOpenSettings,
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = tokens.colors.surfaceElevated,
-                        contentColor = tokens.colors.textPrimary,
-                    ),
+            } else {
+                Column(
                     modifier = Modifier
-                        .weight(1f)
-                        .height(54.dp),
+                        .widthIn(max = 460.dp)
+                        .fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Icon(Icons.Filled.Settings, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("Settings", fontWeight = FontWeight.Medium)
+                    coverCard()
+                    Spacer(Modifier.height(20.dp))
+                    infoAndActions(false)
                 }
             }
         }
