@@ -28,13 +28,13 @@ git log 5acca05bd8..upstream/dev --oneline
 | `8d163b31` | `dev` | 2026-12-03 | Build/DLC | **CONFLICT (dm/gfx/tools/shader_split.py, dm/tools/tests/test_split_path_list.py)** | Find imported DLC shaders during Android Prepare |
 | `374121c7` | `dev` | 2026-12-13 | Build/DLC | **CONFLICT (dm/gfx/tools/shader_split.py)** | Keep DLC argument in shader_split reuse key (#1570) |
 | `fb115554` | `main` | 2026-12-11 | Importer | **PICKED** | Skip orphan update programs with no base so program 0 builds (#2632) |
-| `793600e8` | `main` | 2026-12-12 | Importer | **CONFLICT (peanuts/tests/test_library_walk.py)** | Probe NSP/XCI files holding >32/64 titles without truncation (#2679) |
+| `793600e8` | `main` | 2026-12-12 | Importer | **PICKED (ported 2026-12-15)** | Probe NSP/XCI files holding >32/64 titles without truncation (#2679) |
 | `a530ba29` | `main` | 2026-12-12 | Host/FS | **PICKED** | Fix RAM disk remounts in shared filesystem host (#1871) |
 | `1bb1fc0e` | `dev` | 2026-12-03 | Host/FS | **PICKED** | MountSaveDataReadOnly mounts title's own committed save |
 | `76dc6462` | `dev` | 2026-12-06 | NVN | **PICKED** | Implement nvnEventGetMemoryPool and nvnEventGetMemoryOffset |
 | `d6de1025` | `dev` | 2026-12-09 | NVN | **PICKED** | Pass NULL sync object safely in the three NVN sync calls |
 | `938f8ac4` | `dev` | 2026-12-10 | Host/HLE | **PICKED** | Handle nn::friends::GetPlayHistoryRegistrationKey without Uid |
-| `114fd7f5` | `dev` | 2026-12-11 | Host/HLE | **CONFLICT (dm/host/tests/t_net_coop.c)** | Stub nn::friends::CheckBlockedUserListAvailability |
+| `114fd7f5` | `dev` | 2026-12-11 | Host/HLE | **PICKED (ported 2026-12-15)** | Stub nn::friends::CheckBlockedUserListAvailability |
 | `cd1464b1` | `dev` | 2026-12-10 | Host/Mem | **PICKED** | Allocate guest thread stack from virtual address memory when malloc returns NULL |
 | `3fab60ef` | `dev` | 2026-12-02 | Host/Mem | **PICKED** | Relocate legacy SDK thread-stack allocator on Android |
 | `29df2575` | `dev` | 2026-12-08 | Host/Mem | **PICKED** | Recognize legacy stack allocator by its initialized layout |
