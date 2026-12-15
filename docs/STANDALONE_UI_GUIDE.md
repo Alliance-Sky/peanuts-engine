@@ -1,4 +1,4 @@
-# Standalone Generic UI Guide (`generic-ui`)
+# Standalone Generic UI Guide (`main`)
 
 This branch provides a config-driven, single-game Jetpack Compose launcher, 8-category Settings Hub, Preparing Shaders prewarm overlay, and live-only In-Game Drawer designed so any Switch 1 game fork can ship a clean standalone Android APK with minimal configuration.
 

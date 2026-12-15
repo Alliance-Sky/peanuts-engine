@@ -1,6 +1,6 @@
 # Upstream Sync Ledger (`igawa6/peanuts-native`)
 
-Tracks the exact commits and watermarks reviewed and cherry-picked from upstream into `peanuts-engine` (`generic-ui`).
+Tracks the exact commits and watermarks reviewed and cherry-picked from upstream into `peanuts-engine` (`main`).
 
 > **Mandatory Rule:** Update this file **every time** you sync or cherry-pick commits from `upstream/main` or `upstream/dev`. Always bump the **Last Synced / Reviewed Date**, update both **Watermark SHAs**, and log every newly picked or intentionally skipped commit in the same commit/PR so future syncs know the exact starting point.
 
