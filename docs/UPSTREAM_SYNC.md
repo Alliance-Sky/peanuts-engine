@@ -44,6 +44,16 @@ git log 5acca05bd8..upstream/dev --oneline
 | `c46b9449` | `dev` | 2026-12-03 | Shaders | **PICKED** | Read MonoGame MGFX version 10 effects in shader_split |
 | `c149a92a` | `dev` | 2026-12-13 | Shaders | **PICKED** | MGFX v10 review fixes and tests |
 
+| `acf753de` | `main` | 2026-12-12 | Touch | **CONFLICT (android/app/src/jvmtest/java/dev/peanuts/touch/ControlsDocJvmTest.java, android/app/src/jvmtest/java/dev/peanuts/touch/EditorModelJvmTest.java, android/app/src/jvmtest/java/dev/peanuts/touch/PncJvmTest.java) (2026-12-15)** | Each button its own opacity and color |
+| `a289b8be` | `main` | 2026-12-12 | Touch | **CONFLICT (android/app/src/main/java/dev/nxnative/android/TouchColors.java, android/app/src/main/java/dev/nxnative/android/TouchPage.java, android/app/src/main/java/dev/peanuts/touch/ControlsDoc.java) (2026-12-15)** | .pnc keeps newer fields and adapts across screen sizes |
+| `dfaa004f` | `main` | 2026-12-12 | Touch | **CONFLICT (android/app/src/jvmtest/java/dev/peanuts/touch/PncJvmTest.java, android/app/src/jvmtest/java/dev/peanuts/touch/PncRoundTripJvmTest.java, android/app/src/main/java/dev/nxnative/android/TouchPage.java) (2026-12-15)** | .pnc carries picture placement and color designs |
+| `2b337444` | `main` | 2026-12-12 | Touch | **CONFLICT (android/app/src/main/java/dev/nxnative/android/GameActivity.java, android/app/src/main/java/dev/nxnative/android/TouchPage.java, peanuts/tests/test_touch_controls.py) (2026-12-15)** | Place controls over live game frame instead of dark sample |
+| `e80d5411` | `main` | 2026-12-12 | Touch | **CONFLICT (android/app/src/jvmtest/java/dev/peanuts/touch/PncJvmTest.java, android/app/src/main/java/dev/nxnative/android/EditorBackdrop.java, android/app/src/main/java/dev/nxnative/android/TouchPage.java) (2026-12-15)** | .pnc carries editor background |
+| `fac0a251` | `main` | 2026-12-12 | Touch | **CONFLICT (android/app/src/jvmtest/java/dev/peanuts/touch/PncJvmTest.java, android/app/src/jvmtest/java/dev/peanuts/touch/PncRoundTripJvmTest.java, android/app/src/main/java/dev/peanuts/touch/Pnc.java) (2026-12-15)** | Multiple named layouts |
+| `b145bbe9` | `main` | 2026-12-12 | Touch | **CONFLICT (android/app/src/main/java/dev/nxnative/android/TouchControls.java, peanuts/tests/test_touch_controls.py) (2026-12-15)** | Look sheet leaves the game in view |
+| `76adb36f` | `main` | 2026-12-12 | Touch | **CONFLICT (dm/host/tests/t_peanuts_host.c, dm/peanuts/peanuts.c, peanuts/tests/test_touch_controls.py) (2026-12-15)** | Held button stays held while companion pad moves |
+| `60dfb5de` | `main` | 2026-12-12 | Touch | **CONFLICT (peanuts/tests/test_touch_controls.py) (2026-12-15)** | In Auto mode, a touch brings controls back and counts |
+
 ## Intentionally Skipped Upstream Commits
 
 | Commit(s) | Branch | Date | Reason Skipped |
@@ -51,7 +61,6 @@ git log 5acca05bd8..upstream/dev --oneline
 | `5acca05b` | `dev` | 2026-12-14 | License switch to GPL-3.0 (separate project policy decision) |
 | `7e014202` | `dev` | 2026-12-06 | Mods on NSP/XCI touches legacy ModsSection.java (port manually to Compose Mods if needed) |
 | `3dc6e6f9` | `dev` | 2026-12-10 | Local Wireless hook (local wireless is intentionally stripped from peanuts-engine) |
-| `acf753de..60dfb5de` | `main` | 2026-12-12 | On-screen touch controller overhaul (parked until Touch Controls milestone) |
 | `a5ff1590 / 8d8214e7` | `main` | 2026-12-13 | Upstream game catalog, credits, and Thor-specific README/FAQ |
 
 ## Notes on Stripped Paths

@@ -294,6 +294,33 @@ fun TouchControlsSettingsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item {
+                CtrlSectionCard(title = "Layout Editor") {
+                    Text(
+                        "Drag buttons and sticks, resize controls, and customize button colors or opacity.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.colors.textSecondary,
+                    )
+                    Button(
+                        onClick = {
+                            val intent = android.content.Intent(
+                                context,
+                                Class.forName("dev.nxnative.android.TouchEditor"),
+                            )
+                            if (titleId.isNotBlank()) intent.putExtra("title_id", titleId)
+                            context.startActivity(intent)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = tokens.colors.accent,
+                            contentColor = tokens.colors.canvas,
+                        ),
+                    ) {
+                        Text("Edit On-Screen Layout", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+
+            item {
                 CtrlSectionCard(title = "Visibility & Appearance") {
                     Text("Display Mode", style = MaterialTheme.typography.bodyMedium, color = tokens.colors.textPrimary)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
