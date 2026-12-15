@@ -1,5 +1,6 @@
 package dev.nxnative.android.ui.ingame
 
+import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -22,10 +24,11 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,10 +41,9 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.ExitToApp
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Button
@@ -75,11 +77,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import dev.nxnative.android.InGameBridge
-import dev.nxnative.android.InGameHostActions
-import dev.nxnative.android.InGameSnapshot
-import dev.nxnative.android.ui.theme.LocalPeanutsTheme
+import androidx.compose.ui.unit.min
 import dev.nxnative.android.ui.config.UiConfigLoader
+import dev.nxnative.android.ui.theme.LocalPeanutsTheme
 import dev.nxnative.android.ui.theme.PeanutsTheme
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -88,7 +88,22 @@ private enum class DrawerTab(val label: String) {
     PERF("Performance"),
     CONTROLS("Controls"),
     CHEATS("Cheats"),
-    SYSTEM("System"),
+    GENERAL("General"),
+}
+
+private const val PREF_DRAWER = "peanuts_drawer"
+private const val KEY_PANEL_SIZE = "panel_size" // 0 = Small, 1 = Normal, 2 = Large
+
+private fun loadPanelSize(context: Context): Int =
+    context.getSharedPreferences(PREF_DRAWER, Context.MODE_PRIVATE)
+        .getInt(KEY_PANEL_SIZE, 1)
+        .coerceIn(0, 2)
+
+private fun savePanelSize(context: Context, size: Int) {
+    context.getSharedPreferences(PREF_DRAWER, Context.MODE_PRIVATE)
+        .edit()
+        .putInt(KEY_PANEL_SIZE, size.coerceIn(0, 2))
+        .apply()
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -108,6 +123,7 @@ fun InGameDrawerOverlay(
         var localTick by remember { mutableIntStateOf(0) }
         var statusBanner by remember { mutableStateOf<String?>(null) }
         var showTouchTune by remember { mutableStateOf(false) }
+        var panelSize by remember { mutableIntStateOf(loadPanelSize(context)) }
 
         val snap = remember(visible, refreshTick, localTick) {
             if (visible) InGameBridge.snapshot(context, actions) else null
@@ -116,11 +132,25 @@ fun InGameDrawerOverlay(
         LaunchedEffect(visible) {
             if (visible) {
                 statusBanner = null
+                panelSize = loadPanelSize(context)
                 localTick++
             }
         }
 
-        Box(modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val isLandscape = maxWidth > maxHeight
+            val targetMaxDp = when (panelSize) {
+                0 -> 340.dp
+                2 -> 520.dp
+                else -> 420.dp
+            }
+            val targetShare = when (panelSize) {
+                0 -> if (isLandscape) 0.45f else 0.85f
+                2 -> if (isLandscape) 0.70f else 0.94f
+                else -> if (isLandscape) 0.55f else 0.90f
+            }
+            val drawerWidth = min(targetMaxDp, maxWidth * targetShare)
+
             AnimatedVisibility(
                 visible = visible,
                 enter = fadeIn(),
@@ -129,7 +159,7 @@ fun InGameDrawerOverlay(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.48f))
+                        .background(Color.Black.copy(alpha = 0.50f))
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
@@ -146,105 +176,50 @@ fun InGameDrawerOverlay(
                 Surface(
                     modifier = Modifier
                         .fillMaxHeight()
-                        .widthIn(max = 340.dp)
-                        .fillMaxWidth(0.86f),
+                        .width(drawerWidth),
                     color = tokens.colors.canvas.copy(alpha = 0.96f),
                     border = BorderStroke(1.dp, tokens.colors.borderSubtle),
-                    shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp),
+                    shape = RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp),
                 ) {
                     if (snap != null) {
                         Column(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                         ) {
-                            // Header
+                            // Peanuts Native Header: compact single-line title + close X
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 38.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = snap.gameName,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = tokens.colors.textPrimary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = "Live Controls · No Restart Needed",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = tokens.colors.accent,
-                                    )
-                                }
+                                Text(
+                                    text = snap.gameName,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = tokens.colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
                                 IconButton(
                                     onClick = { actions.closeDrawer() },
-                                    modifier = Modifier.size(32.dp),
+                                    modifier = Modifier.size(34.dp),
                                 ) {
                                     Icon(
                                         imageVector = Icons.Filled.Close,
                                         contentDescription = "Close",
                                         tint = tokens.colors.textPrimary,
+                                        modifier = Modifier.size(20.dp),
                                     )
                                 }
                             }
 
                             Spacer(Modifier.height(6.dp))
 
-                            // Quick Actions Strip (all instant live actions)
-                            QuickActionsStrip(
-                                snap = snap,
-                                onTogglePause = {
-                                    actions.togglePauseLive()
-                                    localTick++
-                                },
-                                onToggleMute = {
-                                    actions.setAudioMutedLive(!snap.audioMuted)
-                                    localTick++
-                                },
-                                onScreenshot = {
-                                    actions.closeDrawer()
-                                    actions.takeScreenshotLive()
-                                },
-                                onBackupSave = {
-                                    statusBanner = "Backing up save..."
-                                    scope.launch {
-                                        val res = InGameBridge.backupSaveLive(context, actions)
-                                        statusBanner = res.fold(
-                                            onSuccess = { it },
-                                            onFailure = { it.message ?: "Backup failed." },
-                                        )
-                                    }
-                                },
-                                onShareLog = {
-                                    val err = InGameBridge.shareRunLogLive(context, snap.titleId)
-                                    if (err != null) statusBanner = err
-                                },
-                                onExit = { actions.exitGameLive() },
-                            )
-
-                            statusBanner?.let { msg ->
-                                Spacer(Modifier.height(8.dp))
-                                Surface(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    color = tokens.colors.surfaceElevated,
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, tokens.colors.borderSubtle),
-                                ) {
-                                    Text(
-                                        text = msg,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = tokens.colors.textPrimary,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                                    )
-                                }
-                            }
-
-                            Spacer(Modifier.height(6.dp))
-
-                            // Section Tabs
+                            // Peanuts Native 4-Tab Bar: solid accent fill + dark text when selected
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -254,39 +229,59 @@ fun InGameDrawerOverlay(
                                     Surface(
                                         modifier = Modifier
                                             .weight(1f)
+                                            .height(40.dp)
                                             .clickable { tab = t },
                                         shape = RoundedCornerShape(8.dp),
-                                        color = if (selected) tokens.colors.accent.copy(alpha = 0.22f) else tokens.colors.surface,
+                                        color = if (selected) tokens.colors.accent else tokens.colors.surface,
                                         border = BorderStroke(
                                             1.dp,
-                                            if (selected) tokens.colors.accent.copy(alpha = 0.6f) else tokens.colors.borderSubtle,
+                                            if (selected) tokens.colors.accent else tokens.colors.borderSubtle,
                                         ),
                                     ) {
                                         Box(
-                                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                                            modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
                                             contentAlignment = Alignment.Center,
                                         ) {
                                             Text(
-                                                text = if (t == DrawerTab.PERF) "Perf" else t.label,
+                                                text = t.label,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                                color = if (selected) tokens.colors.accent else tokens.colors.textSecondary,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (selected) Color.Black else tokens.colors.textPrimary,
                                             )
                                         }
                                     }
                                 }
                             }
 
-                            Spacer(Modifier.height(8.dp))
+                            statusBanner?.let { msg ->
+                                Spacer(Modifier.height(8.dp))
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    color = tokens.colors.surfaceElevated,
+                                    shape = RoundedCornerShape(8.dp),
+                                    border = BorderStroke(1.dp, tokens.colors.borderSubtle),
+                                ) {
+                                    Text(
+                                        text = msg,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = tokens.colors.textPrimary,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                    )
+                                }
+                            }
 
-                            // Scrollable Tab Content
+                            Spacer(Modifier.height(8.dp))
+                            HorizontalDivider(color = tokens.colors.borderSubtle.copy(alpha = 0.7f))
+
+                            // Scrollable Flat Tab Body (Peanuts Native style)
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(top = 8.dp, bottom = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 when (tab) {
                                     DrawerTab.PERF -> PerfTabContent(
@@ -303,129 +298,52 @@ fun InGameDrawerOverlay(
                                     )
                                     DrawerTab.CHEATS -> CheatsAmiiboTabContent(
                                         snap = snap,
-                                        onStatus = { statusBanner = it },
-                                        onChanged = { localTick++ },
-                                    )
-                                    DrawerTab.SYSTEM -> SystemLiveTabContent(
-                                        snap = snap,
                                         actions = actions,
                                         onChanged = { localTick++ },
                                     )
+                                    DrawerTab.GENERAL -> GeneralTabContent(
+                                        snap = snap,
+                                        actions = actions,
+                                        panelSize = panelSize,
+                                        onPanelSizeChange = { next ->
+                                            panelSize = next
+                                            savePanelSize(context, next)
+                                        },
+                                        onTogglePause = {
+                                            actions.togglePauseLive()
+                                            localTick++
+                                        },
+                                        onToggleMute = {
+                                            actions.setAudioMutedLive(!snap.audioMuted)
+                                            localTick++
+                                        },
+                                        onScreenshot = {
+                                            actions.closeDrawer()
+                                            actions.takeScreenshotLive()
+                                        },
+                                        onBackupSave = {
+                                            statusBanner = "Backing up save..."
+                                            scope.launch {
+                                                val res = InGameBridge.backupSaveLive(context, actions)
+                                                statusBanner = res.fold(
+                                                    onSuccess = { it },
+                                                    onFailure = { it.message ?: "Backup failed." },
+                                                )
+                                            }
+                                        },
+                                        onShareLog = {
+                                            val err = InGameBridge.shareRunLogLive(context, snap.titleId)
+                                            if (err != null) statusBanner = err
+                                        },
+                                        onExit = { actions.exitGameLive() },
+                                        onChanged = { localTick++ },
+                                    )
                                 }
-                                Spacer(Modifier.height(12.dp))
                             }
                         }
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun QuickActionsStrip(
-    snap: InGameSnapshot,
-    onTogglePause: () -> Unit,
-    onToggleMute: () -> Unit,
-    onScreenshot: () -> Unit,
-    onBackupSave: () -> Unit,
-    onShareLog: () -> Unit,
-    onExit: () -> Unit,
-) {
-    val tokens = LocalPeanutsTheme.current
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            QuickTile(
-                icon = if (snap.paused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
-                label = if (snap.paused) "Resume" else "Pause",
-                highlighted = snap.paused,
-                onClick = onTogglePause,
-                modifier = Modifier.weight(1f),
-            )
-            QuickTile(
-                icon = if (snap.audioMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
-                label = if (snap.audioMuted) "Unmute" else "Mute",
-                highlighted = snap.audioMuted,
-                onClick = onToggleMute,
-                modifier = Modifier.weight(1f),
-            )
-            QuickTile(
-                icon = Icons.Filled.CameraAlt,
-                label = "Shot",
-                onClick = onScreenshot,
-                modifier = Modifier.weight(1f),
-            )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            QuickTile(
-                icon = Icons.Filled.Save,
-                label = "Backup",
-                onClick = onBackupSave,
-                modifier = Modifier.weight(1f),
-            )
-            QuickTile(
-                icon = Icons.Filled.Share,
-                label = "Log",
-                onClick = onShareLog,
-                modifier = Modifier.weight(1f),
-            )
-            QuickTile(
-                icon = Icons.Filled.ExitToApp,
-                label = "Exit",
-                danger = true,
-                onClick = onExit,
-                modifier = Modifier.weight(1f),
-            )
-        }
-    }
-}
-
-@Composable
-private fun QuickTile(
-    icon: ImageVector,
-    label: String,
-    highlighted: Boolean = false,
-    danger: Boolean = false,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val tokens = LocalPeanutsTheme.current
-    val bg = when {
-        danger -> tokens.colors.statusError.copy(alpha = 0.16f)
-        highlighted -> tokens.colors.accent.copy(alpha = 0.22f)
-        else -> tokens.colors.surface
-    }
-    val fg = when {
-        danger -> tokens.colors.statusError
-        highlighted -> tokens.colors.accent
-        else -> tokens.colors.textPrimary
-    }
-    Surface(
-        modifier = modifier.clickable(onClick = onClick),
-        color = bg,
-        shape = RoundedCornerShape(9.dp),
-        border = BorderStroke(1.dp, if (danger) tokens.colors.statusError.copy(alpha = 0.45f) else tokens.colors.borderSubtle),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(14.dp))
-            Spacer(Modifier.size(4.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = fg,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }
@@ -440,26 +358,44 @@ private fun PerfTabContent(
     val context = LocalContext.current
     val tokens = LocalPeanutsTheme.current
 
-    // Frame Rate Cap (Live)
+    // Frame Rate Cap (Live) — single-row Peanuts Native segmented strip
     if (snap.fpsCaps.isNotEmpty()) {
-        DrawerCard("Frame Rate") {
-            FlowRow(
+        DrawerCard("Frame Rate Cap") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 snap.fpsCaps.forEach { cap ->
-                    FilterChip(
-                        selected = snap.fpsCapCurrent == cap,
-                        onClick = {
-                            InGameBridge.setFpsCapLive(context, snap.titleId, cap)
-                            onChanged()
-                        },
-                        label = { Text(InGameBridge.formatFpsCap(cap)) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = tokens.colors.accent.copy(alpha = 0.22f),
-                            selectedLabelColor = tokens.colors.accent,
+                    val selected = snap.fpsCapCurrent == cap
+                    val shortLabel = if (cap <= 0) "Auto" else "$cap"
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(38.dp)
+                            .clickable {
+                                InGameBridge.setFpsCapLive(context, snap.titleId, cap)
+                                onChanged()
+                            },
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (selected) tokens.colors.accent else tokens.colors.surface,
+                        border = BorderStroke(
+                            1.dp,
+                            if (selected) tokens.colors.accent else tokens.colors.borderSubtle,
                         ),
-                    )
+                    ) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = shortLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) Color.Black else tokens.colors.textPrimary,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
             }
             if (snap.supportsHold60) {
@@ -1067,37 +1003,89 @@ private fun CheatsAmiiboTabContent(
 }
 
 @Composable
-private fun SystemLiveTabContent(
+private fun GeneralTabContent(
     snap: InGameSnapshot,
     actions: InGameHostActions,
+    panelSize: Int,
+    onPanelSizeChange: (Int) -> Unit,
+    onTogglePause: () -> Unit,
+    onToggleMute: () -> Unit,
+    onScreenshot: () -> Unit,
+    onBackupSave: () -> Unit,
+    onShareLog: () -> Unit,
+    onExit: () -> Unit,
     onChanged: () -> Unit,
 ) {
     val context = LocalContext.current
+    val tokens = LocalPeanutsTheme.current
 
-    DrawerCard("Live Runtime System") {
-        DrawerSwitchRow(
-            title = "Pin CPU Threads",
-            subtitle = "Keep heavy game threads on fast CPU cores",
-            checked = snap.pinThreads,
-            onCheckedChange = {
-                InGameBridge.setPinThreadsLive(context, snap.titleId, it)
-                onChanged()
-            },
+    DrawerCard("Game") {
+        DrawerActionRow(
+            icon = if (snap.paused) Icons.Filled.PlayArrow else Icons.Filled.Pause,
+            label = if (snap.paused) "Resume the game" else "Pause the game",
+            highlighted = snap.paused,
+            onClick = onTogglePause,
         )
-        DrawerDivider()
-        DrawerSwitchRow(
-            title = "Auto-Rotate Screen",
-            subtitle = "Off locks landscape on phones; On follows sensor",
-            checked = snap.rotationAuto,
-            onCheckedChange = {
-                InGameBridge.setRotationAutoLive(context, it, actions)
-                onChanged()
-            },
+        DrawerActionRow(
+            icon = if (snap.audioMuted) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
+            label = if (snap.audioMuted) "Unmute audio" else "Mute audio",
+            highlighted = snap.audioMuted,
+            onClick = onToggleMute,
         )
-        DrawerDivider()
+        DrawerActionRow(
+            icon = Icons.Filled.CameraAlt,
+            label = "Take screenshot",
+            onClick = onScreenshot,
+        )
+        DrawerActionRow(
+            icon = Icons.Filled.Save,
+            label = "Backup save",
+            onClick = onBackupSave,
+        )
+        DrawerActionRow(
+            icon = Icons.Filled.Share,
+            label = "Share run log",
+            onClick = onShareLog,
+        )
+    }
+
+    DrawerCard("Panel Size") {
+        val sizes = listOf("Small", "Normal", "Large")
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            sizes.forEachIndexed { idx, label ->
+                val selected = panelSize == idx
+                Surface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(38.dp)
+                        .clickable { onPanelSizeChange(idx) },
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (selected) tokens.colors.accent else tokens.colors.surface,
+                    border = BorderStroke(
+                        1.dp,
+                        if (selected) tokens.colors.accent else tokens.colors.borderSubtle,
+                    ),
+                ) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) Color.Black else tokens.colors.textPrimary,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    DrawerCard("Runtime") {
         DrawerSwitchRow(
-            title = "Pause When Leaving App",
-            subtitle = "Suspend gameplay when switching to another app",
+            title = "Pause on return",
+            subtitle = "Stay paused when returning from background",
             checked = snap.pauseOnReturn,
             onCheckedChange = {
                 InGameBridge.setPauseOnReturnLive(context, snap.titleId, it)
@@ -1106,14 +1094,101 @@ private fun SystemLiveTabContent(
         )
         DrawerDivider()
         DrawerSwitchRow(
-            title = "Live Engine Log Overlay",
-            subtitle = "Show scrolling runtime log over the game screen",
+            title = "Pin CPU threads",
+            subtitle = "Keep heavy game threads on fast cores",
+            checked = snap.pinThreads,
+            onCheckedChange = {
+                InGameBridge.setPinThreadsLive(context, snap.titleId, it)
+                onChanged()
+            },
+        )
+        DrawerDivider()
+        DrawerSwitchRow(
+            title = "Auto-rotate screen",
+            subtitle = "Off locks landscape on phones",
+            checked = snap.rotationAuto,
+            onCheckedChange = {
+                InGameBridge.setRotationAutoLive(context, it, actions)
+                onChanged()
+            },
+        )
+        DrawerDivider()
+        DrawerSwitchRow(
+            title = "Live engine log",
+            subtitle = "Show scrolling runtime log over the game",
             checked = snap.liveLog,
             onCheckedChange = {
                 InGameBridge.setLiveLogLive(context, it, actions)
                 onChanged()
             },
         )
+    }
+
+    DrawerCard("Session") {
+        DrawerActionRow(
+            icon = Icons.Filled.ExitToApp,
+            label = "Stop the game",
+            danger = true,
+            onClick = onExit,
+        )
+        DrawerActionRow(
+            icon = Icons.Filled.PlayArrow,
+            label = "Back to the game",
+            onClick = { actions.closeDrawer() },
+        )
+    }
+}
+
+@Composable
+private fun DrawerActionRow(
+    icon: ImageVector,
+    label: String,
+    highlighted: Boolean = false,
+    danger: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val tokens = LocalPeanutsTheme.current
+    val bg = when {
+        danger -> tokens.colors.statusError.copy(alpha = 0.16f)
+        highlighted -> tokens.colors.accent.copy(alpha = 0.22f)
+        else -> tokens.colors.surface
+    }
+    val fg = when {
+        danger -> tokens.colors.statusError
+        highlighted -> tokens.colors.accent
+        else -> tokens.colors.textPrimary
+    }
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 42.dp)
+            .clickable(onClick = onClick),
+        color = bg,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(
+            1.dp,
+            if (danger) tokens.colors.statusError.copy(alpha = 0.45f)
+            else if (highlighted) tokens.colors.accent.copy(alpha = 0.5f)
+            else tokens.colors.borderSubtle,
+        ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(18.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -1123,24 +1198,19 @@ private fun DrawerCard(
     content: @Composable () -> Unit,
 ) {
     val tokens = LocalPeanutsTheme.current
-    Surface(
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        color = tokens.colors.surface,
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, tokens.colors.borderSubtle),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelLarge,
-                color = tokens.colors.accent,
-                fontWeight = FontWeight.SemiBold,
-            )
-            content()
-        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            color = tokens.colors.accent,
+            fontWeight = FontWeight.SemiBold,
+        )
+        content()
+        Spacer(Modifier.height(2.dp))
+        HorizontalDivider(color = tokens.colors.borderSubtle.copy(alpha = 0.45f))
     }
 }
 
@@ -1154,7 +1224,9 @@ private fun DrawerSwitchRow(
 ) {
     val tokens = LocalPeanutsTheme.current
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 42.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
@@ -1216,5 +1288,5 @@ private fun DrawerSliderRow(
 @Composable
 private fun DrawerDivider() {
     val tokens = LocalPeanutsTheme.current
-    HorizontalDivider(color = tokens.colors.borderSubtle.copy(alpha = 0.6f))
+    HorizontalDivider(color = tokens.colors.borderSubtle.copy(alpha = 0.5f))
 }
