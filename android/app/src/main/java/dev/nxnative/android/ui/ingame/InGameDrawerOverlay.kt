@@ -576,7 +576,7 @@ private fun PerfTabContent(
             },
         )
         if (snap.overlayMaster) {
-            val hudPrefs = remember(context) { context.getSharedPreferences("launcher", android.content.Context.MODE_PRIVATE) }
+            val hudPrefs = remember(context) { context.getSharedPreferences("launcher", android.content.Context.MODE_MULTI_PROCESS) }
             var hudStyle by remember(snap) { mutableStateOf(hudPrefs.getString("pn_overlay_style", "table") ?: "table") }
             var hudCorner by remember(snap) {
                 val def = if (hudStyle == "pill") "tc" else "tr"
@@ -592,7 +592,7 @@ private fun PerfTabContent(
                         selected = hudStyle == key,
                         onClick = {
                             hudStyle = key
-                            hudPrefs.edit().putString("pn_overlay_style", key).apply()
+                            hudPrefs.edit().putString("pn_overlay_style", key).commit()
                             onChanged()
                         },
                         label = { Text(label) },
@@ -612,7 +612,7 @@ private fun PerfTabContent(
                         selected = hudCorner == key,
                         onClick = {
                             hudCorner = key
-                            hudPrefs.edit().putString("pn_overlay_corner", key).apply()
+                            hudPrefs.edit().putString("pn_overlay_corner", key).commit()
                             onChanged()
                         },
                         label = { Text(label) },

@@ -478,20 +478,20 @@ object GraphicsBridge {
     }
 
     fun hudStyle(context: Context): String {
-        val sp = context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+        val sp = context.getSharedPreferences("launcher", Context.MODE_MULTI_PROCESS)
         return sp.getString("pn_overlay_style", "table") ?: "table"
     }
 
     fun setHudStyle(context: Context, style: String) {
         val clean = if (style == "pill" || style == "classic") style else "table"
-        context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+        context.getSharedPreferences("launcher", Context.MODE_MULTI_PROCESS)
             .edit()
             .putString("pn_overlay_style", clean)
-            .apply()
+            .commit()
     }
 
     fun hudCorner(context: Context): String {
-        val sp = context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+        val sp = context.getSharedPreferences("launcher", Context.MODE_MULTI_PROCESS)
         val def = if (hudStyle(context) == "pill") "tc" else "tr"
         return sp.getString("pn_overlay_corner", def) ?: def
     }
@@ -499,10 +499,10 @@ object GraphicsBridge {
     fun setHudCorner(context: Context, corner: String) {
         val valid = setOf("tl", "tc", "tr", "bl", "bc", "br")
         val clean = if (corner in valid) corner else "tr"
-        context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+        context.getSharedPreferences("launcher", Context.MODE_MULTI_PROCESS)
             .edit()
             .putString("pn_overlay_corner", clean)
-            .apply()
+            .commit()
     }
 
     fun setPsoAsync(context: Context, titleId: String, enabled: Boolean) {

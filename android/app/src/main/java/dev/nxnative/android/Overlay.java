@@ -311,6 +311,88 @@ final class Overlay {
     }
 
     /** The text with its colours (the dot's, "low"), so that a change of colour alone counts as a change of the text */
+
+    // PEANUTS generic-ui: Live HUD Style (table / pill / classic) & Corner (tl / tc / tr / bl / bc / br)
+    private static final String[] HUD_CORNERS = {"tl", "tr", "bl", "br", "tc", "bc"};
+    private static final int[] HUD_CORNER_IDS = {0, 1, 2, 3, 4, 6};
+    private static int lastSentCorner = -1;
+    private static boolean cornerMethodLookedUp;
+    private static java.lang.reflect.Method overlayCornerMethod;
+
+    @SuppressWarnings("deprecation")
+    static android.content.SharedPreferences hudPrefs(Context c) {
+        return c.getSharedPreferences("launcher", Context.MODE_MULTI_PROCESS);
+    }
+
+    static String hudStyle(Context c) {
+        String s = hudPrefs(c).getString("pn_overlay_style", "table");
+        return ("pill".equals(s) || "classic".equals(s)) ? s : "table";
+    }
+
+    static String hudCorner(Context c) {
+        String style = hudStyle(c);
+        String def = "pill".equals(style) ? "tc" : "tr";
+        String v = hudPrefs(c).getString("pn_overlay_corner", def);
+        return v != null ? v : def;
+    }
+
+    static void syncNativeCorner(Context c) {
+        String corner = hudCorner(c);
+        int id = 1;
+        for (int i = 0; i < HUD_CORNERS.length; i++) {
+            if (HUD_CORNERS[i].equals(corner)) { id = HUD_CORNER_IDS[i]; break; }
+        }
+        if (id == lastSentCorner) return;
+        try {
+            if (!cornerMethodLookedUp) {
+                cornerMethodLookedUp = true;
+                overlayCornerMethod = Class.forName("dev.peanuts.Bridge").getMethod("overlayCorner", int.class);
+            }
+            if (overlayCornerMethod != null) {
+                overlayCornerMethod.invoke(null, id);
+                lastSentCorner = id;
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static CharSequence formatForStyle(Context c, SpannableStringBuilder s) {
+        syncNativeCorner(c);
+        String style = hudStyle(c);
+        if (!"pill".equals(style)) return s;
+        // Compact 1-Line Pill: replace newlines with " · " while preserving ForegroundColorSpans
+        SpannableStringBuilder out = new SpannableStringBuilder(s);
+        for (int i = out.length() - 1; i >= 0; i--) {
+            if (out.charAt(i) == '\n') {
+                out.replace(i, i + 1, "  ·  ");
+            }
+        }
+        return s.length() == 0 ? null : formatForStyle(ctx, s);
+    }
+
+    static void applyBlockStyle(TextView view) {
+        Context c = view.getContext();
+        String style = hudStyle(c);
+        float dp = view.getResources().getDisplayMetrics().density;
+        if ("pill".equals(style)) {
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setColor(0xD610141C);
+            bg.setCornerRadius(999f * dp);
+            bg.setStroke(Math.max(1, Math.round(dp)), 0x66F5B74B);
+            view.setBackground(bg);
+            view.setPadding(Math.round(12 * dp), Math.round(5 * dp), Math.round(12 * dp), Math.round(5 * dp));
+        } else if ("table".equals(style)) {
+            android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable();
+            bg.setColor(0xCC10141C);
+            bg.setCornerRadius(8f * dp);
+            bg.setStroke(Math.max(1, Math.round(dp)), 0x44FFFFFF);
+            view.setBackground(bg);
+            view.setPadding(Math.round(10 * dp), Math.round(6 * dp), Math.round(10 * dp), Math.round(6 * dp));
+        } else {
+            view.setBackgroundColor(0x88000000);
+            view.setPadding(Math.round(6 * dp), Math.round(3 * dp), Math.round(6 * dp), Math.round(3 * dp));
+        }
+    }
+
     static String key(CharSequence t) {
         if (!(t instanceof Spanned)) return t.toString();
         StringBuilder k = new StringBuilder(t);
@@ -352,7 +434,8 @@ final class Overlay {
         boolean host(CharSequence text) {
             int st = Native.overlayState();
             if (st < 0) { sent = false; return false; }
-            String k = text == null ? null : key(text);
+            if (slot == 1) syncNativeCorner(view.getContext());
+            String k = text == null ? null : (slot == 1 ? (hudStyle(view.getContext()) + "|" + hudCorner(view.getContext()) + "|" + key(text)) : key(text));
             if (!sent || !Objects.equals(k, key)) {
                 key = k;
                 sent = text == null ? Native.overlaySet(slot, null, 0, 0, 0) : draw(text);
@@ -362,6 +445,7 @@ final class Overlay {
         }
 
         private boolean draw(CharSequence text) {
+            if (slot == 1) applyBlockStyle(view);
             view.setText(text);
             int any = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED);
             view.measure(any, any);
