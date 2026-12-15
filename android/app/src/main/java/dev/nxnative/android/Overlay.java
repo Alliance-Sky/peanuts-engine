@@ -307,7 +307,7 @@ final class Overlay {
                 s.setSpan(new ForegroundColorSpan(DOT[2]), s.length() - 3, s.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
         }
-        return s.toString();   // every line at the overlay's one size (GameActivity.OVERLAY_SP): at 8 sp a smaller second size would no longer read   // PEANUTS: the table style (Hud)
+        return s.length() == 0 ? null : formatForStyle(ctx, s);   // every line at the overlay's one size (GameActivity.OVERLAY_SP): at 8 sp a smaller second size would no longer read   // PEANUTS: the table style (Hud)
     }
 
     /** The text with its colours (the dot's, "low"), so that a change of colour alone counts as a change of the text */
@@ -366,7 +366,7 @@ final class Overlay {
                 out.replace(i, i + 1, "  ·  ");
             }
         }
-        return s.length() == 0 ? null : formatForStyle(ctx, s);
+        return out;
     }
 
     static void applyBlockStyle(TextView view) {
