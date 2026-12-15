@@ -1,5 +1,9 @@
 package dev.nxnative.android.ui
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.getValue
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.LaunchedEffect
@@ -155,10 +159,14 @@ object PeanutsUiHost {
         val events = MutableSharedFlow<HostUiEvent>(extraBufferCapacity = 64)
         activity.setContent {
             val vm: LauncherViewModel = viewModel()
+            var externalRefreshTick by remember { mutableIntStateOf(0) }
             LaunchedEffect(events) {
                 events.collect { ev ->
                     when (ev) {
-                        is HostUiEvent.Refresh -> vm.refresh()
+                        is HostUiEvent.Refresh -> {
+                            externalRefreshTick++
+                            vm.refresh()
+                        }
                         is HostUiEvent.AllFilesAccess -> vm.setAllFilesAccessGranted(ev.granted)
                         is HostUiEvent.Verifying -> vm.setVerifying(ev.verifying, ev.label)
                         is HostUiEvent.RowError -> vm.setRowError(ev.row, ev.error)
@@ -190,6 +198,7 @@ object PeanutsUiHost {
             LauncherRoot(
                 viewModel = vm,
                 actions = actions,
+                externalRefreshTick = externalRefreshTick,
             )
         }
         return PeanutsUiHandle(events)

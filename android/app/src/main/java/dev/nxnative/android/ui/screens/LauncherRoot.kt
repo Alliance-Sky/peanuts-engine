@@ -145,6 +145,7 @@ private val BUILD_STEP_LABELS = listOf(
 fun LauncherRoot(
     viewModel: LauncherViewModel,
     actions: LauncherActions,
+    externalRefreshTick: Int = 0,
 ) {
     val state by viewModel.uiState.collectAsState()
     val activity = LocalContext.current as Activity
@@ -154,7 +155,7 @@ fun LauncherRoot(
     androidx.compose.runtime.LaunchedEffect(state.destination) {
         if (state.destination != LauncherDestination.SETTINGS) settingsRoute = SettingsRoute.HUB
     }
-    androidx.compose.runtime.LaunchedEffect(state.settings) {
+    androidx.compose.runtime.LaunchedEffect(state.settings, externalRefreshTick) {
         graphicsRefreshTick++
     }
 
