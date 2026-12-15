@@ -531,7 +531,9 @@ android {
     buildTypes {
         debug { jniDebuggable true }
         release {
-            minifyEnabled false
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             debuggable !nxRelease       // bring-up builds: run-as and the app's files stay reachable over adb; the release is not debuggable
             signingConfig nxRelease ? signingConfigs.live : signingConfigs.debug
         }
