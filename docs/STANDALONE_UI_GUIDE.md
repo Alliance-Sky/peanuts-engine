@@ -18,12 +18,22 @@ This branch provides a config-driven, single-game Jetpack Compose launcher, 8-ca
 3. The Setup screen automatically reads the active profile (`ActiveProfileInfo`), displays a `Target: <Game> • Update v<Ver>` pill, and validates your selected `prod.keys`, firmware `.zip`, Base Game folder, required Update version, and optional DLC folder before building.
 
 ## 2. Branding & Theme (`android/app/src/main/assets/ui_config.json`)
-Edit `ui_config.json` to customize the app without touching Kotlin code:
-- `appTitle`: Header title shown on Setup and fallback views.
-- `appSubtitle`: Compact subtitle under the header.
-- `targetTitleId`: Optional fallback title ID when `nxGames` is not set.
-- `accentHex`: Primary accent color (hex `#RRGGBB`) used across buttons, active drawer tabs, focus rings, and progress bars.
-- `coverArtAsset`: Optional bundled asset path for cover art shown on the Building and Ready screens.
+Edit `ui_config.json` (parsed by `UiConfigLoader` into `LocalUiConfig`) to customize the app without touching Kotlin code:
+- `schemaVersion`: Schema revision (`1`).
+- `mode`: `"SINGLE_GAME"` (default in `ui_config.json`) or `"MULTI_GAME"`.
+- `targetTitleId`: Optional fallback 16-hex Title ID when `nxGames` is not set.
+- `brand`:
+  - `appName`: Header title shown on Setup and fallback views (default `"Peanuts Engine"`).
+  - `subtitle`: Compact subtitle under the header (default `"Native Switch Runtime"`).
+  - `showBuildTag`: Toggle displaying the build version tag (`true`/`false`).
+- `theme`:
+  - `surfaceStyle`: `"charcoal"` | `"slate"` | `"oled"`.
+  - `accentHex`: Primary accent color (`#RRGGBB`, default `"#D99B43"`) used across buttons, active drawer tabs, focus rings, and progress bars.
+  - `cornerStyle`: `"sharp"` | `"balanced"` | `"rounded"`.
+  - `useDynamicColor`: Enable Android 12+ Material You dynamic dark colors (`true`/`false`).
+- `layout`: `defaultSort`, `compactGridColumns`, `mediumGridColumns`, `expandedGridColumns`, `enableDualScreenDeck`.
+- `features`: Boolean visibility toggles for `mods`, `cheats`, `amiibo`, `drivers`, `onDevicePacker`, `saves`, and `advancedSettings`.
+- `gamePresets`: Optional map keyed by uppercase 16-hex Title ID (`recommendedWindow`, `recommendedFpsCap`, `driverHint`).
 
 ## 3. Screen Flow & Responsive Layouts
 - **Setup**: Centered (`widthIn(max = 680.dp)`) checklist on phones, tablets, and landscape handhelds. Includes optional **Import Pack (`.zip` or folder)** to skip shader building. Folder selection uses an upgraded SAF resolver supporting Internal Storage, Downloads, Documents, SD cards, USB OTG, and OEM file managers.
@@ -32,7 +42,9 @@ Edit `ui_config.json` to customize the app without touching Kotlin code:
 - **Preparing Shaders (`GameActivity.java`)**: Appears automatically during cold Vulkan pipeline prewarm on first launch with a new custom driver or System GPU driver (or after clearing pipeline cache). Displays active driver name, `%`, `done / total pipelines`, elapsed timer + `pipelines/s`, and a **Cancel** button.
 
 ## 4. Live Performance HUD & In-Game Drawer
-- **Live HUD Styles & Positions**: Stored in `launcher` SharedPreferences (`pn_overlay_style`: `table` | `pill` | `classic`, `pn_overlay_corner`: `tl` | `tc` | `tr` | `bl` | `bc` | `br`) with `MODE_MULTI_PROCESS` + `commit()` so changes from **Settings → Graphics → Performance Overlay** and **In-Game Drawer → Performance** apply live across processes in `Overlay.java`.
+- **Cross-Process Live Preferences**: Stored in `launcher` `SharedPreferences` with `MODE_MULTI_PROCESS` + `commit()` so changes from **Settings** and the **In-Game Drawer** stay in sync across processes:
+  - HUD style & position (`pn_overlay_style`: `table` | `pill` | `classic`; `pn_overlay_corner`: `tl` | `tc` | `tr` | `bl` | `bc` | `br`) applied live in `Overlay.java`.
+  - In-game drawer panel size (`panel_size`: `0` = Small, `1` = Normal, `2` = Large) synced between launcher Settings and `InGameDrawerOverlay.kt`.
 - **In-Game Drawer (`InGameDrawerOverlay.kt`)**: Docked right-edge panel with `Small` (340dp / 45%), `Normal` (420dp / 55%), and `Large` (520dp / 70%) width modes, cutout-safe insets, and 4 live-only tabs (`Performance`, `Controls`, `Cheats`, `General`).
 - **Controller Navigation**:
   - `D-Pad`: Navigate Setup rows, Ready actions, and Settings Hub categories with visible accent focus rings.

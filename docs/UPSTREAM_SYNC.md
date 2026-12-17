@@ -7,7 +7,7 @@ Tracks the exact commits and watermarks reviewed and cherry-picked from upstream
 ## Current Watermarks
 - **Upstream Repo**: `https://github.com/igawa6/peanuts-native.git`
 - **Last Synced / Reviewed Date**: `2026-12-17`
-- **`upstream/main` Watermark**: `b208b0cc` (`2026-12-16`, `v0.2.2.1-1` — selectively audited; kept `0.2.1` Vulkan/DCVS baseline)
+- **`upstream/main` Watermark**: `b208b0cc` (`2026-12-16`, `v0.2.2.1-1` — selectively audited; kept `0.2.1` Vulkan hot-path baseline while porting `e1d39f5a` host-DCVS `floor_auto` in `c3d38c3` with thermal release + 1200-frame backoff cap)
 - **`upstream/dev` Watermark**: `e3757a34` (`2026-12-17` — skipped `dm/ -> engine/` repo restructure and legacy View UI commits)
 
 ## How to Check for New Upstream Commits Next Time
@@ -49,6 +49,7 @@ git log e3757a34..upstream/dev --oneline
 | `86411684` | `main` | 2026-12-15 | Display/LSFG | **PICKED (ported 2026-12-17)** | Request generated refresh rate while LSFG frame generation is active |
 | `fb24e7da` | `main` | 2026-12-11 | Host/Audio | **PICKED (2026-12-17)** | Clear event signal of held audio renderer update (fixes Xenoblade 2 lock stalls) |
 | `133ccfae` | `main` | 2026-12-11 | NVN | **PICKED (2026-12-17)** | Preserve live NVN command tails across disjoint guest grants |
+| `e1d39f5a` | `main` | 2026-12-15 | Vulkan/DCVS | **PICKED (ported 2026-12-17 in `c3d38c3`)** | Host-DCVS present/GPU-busy `floor_auto` gating while keeping thermal headroom `>= 0.95` release (`6fb89cd`) and 1200-frame backoff cap (`908f26f`) |
 | `dfa15b40` | `dev` | 2026-12-16 | Build/Prepare | **PICKED (2026-12-17)** | Drop unfinished build jobs left by another app's `Android/data` folder |
 | `PR #3326` | `dev` | 2026-12-16 | NVN | **PICKED (2026-12-17)** | Relocate copied command-list inline snapshot pointers (`cap_rec_moved`) |
 | `PR #2975` | `dev` | 2026-12-17 | Host/Thread | **PICKED (2026-12-17)** | O(1) `wait_unlink` under scheduler lock and defer `SignalToAddress` waiter count |
@@ -72,7 +73,6 @@ git log e3757a34..upstream/dev --oneline
 | `7e014202` | `dev` | 2026-12-06 | Mods on NSP/XCI touches legacy ModsSection.java (port manually to Compose Mods if needed) |
 | `3dc6e6f9` | `dev` | 2026-12-10 | Local Wireless hook (local wireless is intentionally stripped from peanuts-engine) |
 | `a5ff1590 / 8d8214e7` | `main` | 2026-12-13 | Upstream game catalog, credits, and Thor-specific README/FAQ |
-| `e1d39f5a` | `main` | 2026-12-15 | Host-DCVS `floor_auto` stricter gating (skipped to avoid 0.2.2 frame-pacing regressions) |
 | `525b8dec`, `72830b31`, `9909a8f0`, `23f745cd`, `3f2142f2`, `a66cece1`, `75de0315`, `f55afd16` | `main` | 2026-12-11..15 | Batch of 8 Vulkan/NVN hot-path caching rewrites from 0.2.2 (skipped to preserve clean 0.2.1 perf baseline) |
 | `c9a57f1a` | `main` | 2026-12-15 | 0.2.2.1 revert of `6108630c` shader chain bump (not needed since `6108630c` was skipped) |
 | `fce364ed` | `main` | 2026-12-15 | `test_uepak_zstd.py` requires unported `uepak.zstd_mod()` Zstd block reader |
@@ -93,12 +93,12 @@ When cherry-picking upstream commits, changes under `peanuts-docs/`, `android/RE
   - `86411684`: `GameActivity.java`, `RunningDisplayMode.java`, `RunningDisplayPolicy.java`, `test_running_display.py`
   - `fb24e7da`: `hle_audren.c`, `t_audren_hold.c`, `t_audren_layout.c`, `t_audren_work.c`
   - `133ccfae`: `dm/gfx/nvn/hle_nvn.c`, `dm/gfx/tests/t_nvn.c`
+  - `e1d39f5a` (`c3d38c3`): `dm/gfx/vk_android/vka_dev.c`, `dm/gfx/vk_android/vka_present.c`, `dm/tools/tests/test_vk_floor_auto.py`, `dm/tools/tests/test_vk_floor_latch.py`
   - `dfa15b40`: `OtherApp.java`, `Prepare.java`, `OtherAppJvmTest.java`, `test_other_app_job.py`
   - `PR #3326`: `dm/gfx/nvn/hle_nvn.c`, `nvn_capture.c`, `nvn_capture.h`
   - `PR #2975`: `dm/host/hle_thread.c`
   - `PR #2967`: `dm/gfx/vk_android/vka_present.c`
 - **Skipped (Diverged / Regression-Prone Files):**
-  - `e1d39f5a`: `vka_dev.c`, `vka_present.c` (host-DCVS throttling)
   - `9909a8f0` + 9 DOOM Eternal commits: `vka_spanix.h`, `vka_tex.c`, `vka_mem.c`, `vka_draw.c`, `hle_nvn.c`
   - `PR #3305`, `PR #3356`: `vka_spanix.h`, `vka_tex.c`, `vka_draw.c` (fixes for skipped `9909a8f0`)
   - `PR #3134`: `vka_draw.c` (`ds_forget` Turnip overhead)
