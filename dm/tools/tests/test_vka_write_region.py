@@ -331,15 +331,17 @@ class WriteRegionCoalesce(unittest.TestCase):
             src_path = path / 'write_region.c'
             bin_path = path / 'write_region'
             src_path.write_text(PRELUDE + functions + MAIN)
-            build = subprocess.run(
-                [cc, '-std=c11', '-O1', '-Wall', '-Wextra', '-Werror',
-                 '-Wno-unused-function', '-fsanitize=address,undefined',
-                 '-fno-sanitize-recover=all', '-pthread',
-                 str(src_path), '-o', str(bin_path)],
-                capture_output=True, text=True,
-            )
+            cmd = [cc, '-std=c11', '-O1', '-Wall', '-Wextra', '-Werror',
+                   '-Wno-unused-function', '-fsanitize=address,undefined',
+                   '-fno-sanitize-recover=all', '-pthread',
+                   str(src_path), '-o', str(bin_path)]
+            build = subprocess.run(cmd, capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stderr)
             run = subprocess.run([str(bin_path)], capture_output=True, text=True)
+            if run.returncode != 0 and 'exceeds max user virtual address' in run.stderr:
+                build = subprocess.run([a.replace('-fsanitize=address,undefined', '-fsanitize=undefined') for a in cmd], capture_output=True, text=True)
+                self.assertEqual(build.returncode, 0, build.stderr)
+                run = subprocess.run([str(bin_path)], capture_output=True, text=True)
             self.assertEqual(run.returncode, 0, run.stderr)
 
 

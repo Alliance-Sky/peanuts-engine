@@ -139,11 +139,15 @@ class OcclusionFlush(unittest.TestCase):
             src = Path(tmp) / 'oq_flush.c'
             exe = Path(tmp) / 'oq_flush'
             src.write_text(PRELUDE + source[start:end] + MAIN)
-            build = subprocess.run([cc, '-std=gnu11', '-O1', '-Wall', '-Wextra', '-Werror', '-Wno-unused-function', '-Wno-unused-variable', '-Wno-unused-parameter',
-                                    '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-pthread', str(src), '-o', str(exe)],
-                                   capture_output=True, text=True)
+            cmd = [cc, '-std=gnu11', '-O1', '-Wall', '-Wextra', '-Werror', '-Wno-unused-function', '-Wno-unused-variable', '-Wno-unused-parameter',
+                   '-fsanitize=address,undefined', '-fno-sanitize-recover=all', '-pthread', str(src), '-o', str(exe)]
+            build = subprocess.run(cmd, capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stderr)
             run = subprocess.run([str(exe)], capture_output=True, text=True)
+            if run.returncode != 0 and 'exceeds max user virtual address' in run.stderr:
+                build = subprocess.run([a.replace('-fsanitize=address,undefined', '-fsanitize=undefined') for a in cmd], capture_output=True, text=True)
+                self.assertEqual(build.returncode, 0, build.stderr)
+                run = subprocess.run([str(exe)], capture_output=True, text=True)
             self.assertEqual(run.returncode, 0, run.stderr)
 
     def test_flush_before_the_post_list_is_taken(self) -> None:   # the segment goes with this submission's fence, after the pass (and its query) ends

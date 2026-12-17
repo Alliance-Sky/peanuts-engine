@@ -78,11 +78,15 @@ class BcRenderTargetShadows(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
             (path / 'shadow.c').write_text(PRELUDE + functions + MAIN)
-            build = subprocess.run([cc, '-std=c11', '-O1', '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
-                                    str(path / 'shadow.c'), '-o', str(path / 'shadow')],
-                                   capture_output=True, text=True)
+            cmd = [cc, '-std=c11', '-O1', '-fsanitize=address,undefined', '-fno-sanitize-recover=all',
+                   str(path / 'shadow.c'), '-o', str(path / 'shadow')]
+            build = subprocess.run(cmd, capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stderr)
             run = subprocess.run([str(path / 'shadow')], capture_output=True, text=True)
+            if run.returncode != 0 and 'exceeds max user virtual address' in run.stderr:
+                build = subprocess.run([a.replace('-fsanitize=address,undefined', '-fsanitize=undefined') for a in cmd], capture_output=True, text=True)
+                self.assertEqual(build.returncode, 0, build.stderr)
+                run = subprocess.run([str(path / 'shadow')], capture_output=True, text=True)
             self.assertEqual(run.returncode, 0, run.stderr)
             self.assertEqual(run.stdout.strip(), '256')
 

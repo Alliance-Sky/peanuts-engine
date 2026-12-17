@@ -122,9 +122,14 @@ class PipelineCacheSave(unittest.TestCase):
             path = Path(td)
             src, exe = path / 'save.c', path / 'save'
             src.write_text(HARNESS.replace('PRODUCTION', helper).replace('PREWARM', prewarm))
-            subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
-                            '-pthread', '-fsanitize=address,undefined', str(src), '-o', str(exe)], check=True)
-            subprocess.run([str(exe)], cwd=td, check=True)
+            cmd = ['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
+                   '-pthread', '-fsanitize=address,undefined', str(src), '-o', str(exe)]
+            subprocess.run(cmd, check=True)
+            run = subprocess.run([str(exe)], cwd=td, capture_output=True, text=True)
+            if run.returncode != 0 and 'exceeds max user virtual address' in run.stderr:
+                subprocess.run([a.replace('-fsanitize=address,undefined', '-fsanitize=undefined') for a in cmd], check=True)
+                run = subprocess.run([str(exe)], cwd=td, capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
 
 
 if __name__ == '__main__':

@@ -119,10 +119,15 @@ class EncoderWait(unittest.TestCase):
             source = Path(tmp) / "encoder.c"
             binary = Path(tmp) / "encoder"
             source.write_text(pre + ring + driver + worker + post)
-            subprocess.run(["cc", "-O2", "-g", "-std=c11", "-Wall", "-Wextra",
-                            "-Wno-unused-function", "-Wno-unused-variable", "-Werror",
-                            "-pthread", "-fsanitize=address,undefined", str(source), "-o", str(binary)], check=True)
-            subprocess.run([str(binary)], timeout=20, check=True)
+            cmd = ["cc", "-O2", "-g", "-std=c11", "-Wall", "-Wextra",
+                   "-Wno-unused-function", "-Wno-unused-variable", "-Werror",
+                   "-pthread", "-fsanitize=address,undefined", str(source), "-o", str(binary)]
+            subprocess.run(cmd, check=True)
+            run = subprocess.run([str(binary)], timeout=20, capture_output=True, text=True)
+            if run.returncode != 0 and "exceeds max user virtual address" in run.stderr:
+                subprocess.run([a.replace("-fsanitize=address,undefined", "-fsanitize=undefined") for a in cmd], check=True)
+                run = subprocess.run([str(binary)], timeout=20, capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
 
 
 if __name__ == "__main__":

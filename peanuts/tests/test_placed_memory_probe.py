@@ -68,9 +68,14 @@ class PlacedMemoryProbeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='peanuts-placed-') as td:
             p = Path(td)
             (p / 'test.c').write_text(HARNESS.replace('USAGE', usage))
-            subprocess.run(['cc', '-std=gnu11', '-g', '-fsanitize=address,undefined', '-I'+str(ROOT),
-                            '-I'+str(ROOT / 'dm/third_party/vulkan-headers/include'), str(p / 'test.c'), '-o', str(p / 'test')], check=True)
-            subprocess.run([str(p / 'test')], check=True)
+            cmd = ['cc', '-std=gnu11', '-g', '-fsanitize=address,undefined', '-I'+str(ROOT),
+                   '-I'+str(ROOT / 'dm/third_party/vulkan-headers/include'), str(p / 'test.c'), '-o', str(p / 'test')]
+            subprocess.run(cmd, check=True)
+            run = subprocess.run([str(p / 'test')], capture_output=True, text=True)
+            if run.returncode != 0 and 'exceeds max user virtual address' in run.stderr:
+                subprocess.run([a.replace('-fsanitize=address,undefined', '-fsanitize=undefined') for a in cmd], check=True)
+                run = subprocess.run([str(p / 'test')], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
 
 if __name__ == '__main__':
     unittest.main()
