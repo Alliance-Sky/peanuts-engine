@@ -784,6 +784,38 @@ public final class SetupValidator {
 
     // ---- Internal Helpers ----
 
+    /** Collects Switch container files (.nsp/.nsz/.xci/.xcz/.nup) at top level first, then 1-level subfolders. */
+    private static List<File> collectContainerFiles(File dir) {
+        List<File> out = new ArrayList<>();
+        File[] top = dir.listFiles();
+        if (top == null || top.length == 0) return out;
+        Arrays.sort(top);
+        List<File> subdirs = new ArrayList<>();
+        for (File f : top) {
+            if (f.isFile()) {
+                String n = f.getName().toLowerCase(Locale.ROOT);
+                if (n.endsWith(".nup") || isNspOrXciName(n)) out.add(f);
+            } else if (f.isDirectory()) {
+                String name = f.getName();
+                if (!name.startsWith(".") && !name.endsWith("-work")
+                        && !name.equals("android-pack") && !name.equals("android-shaders")) {
+                    subdirs.add(f);
+                }
+            }
+        }
+        for (File sub : subdirs) {
+            File[] children = sub.listFiles();
+            if (children == null || children.length == 0) continue;
+            Arrays.sort(children);
+            for (File f : children) {
+                if (!f.isFile()) continue;
+                String n = f.getName().toLowerCase(Locale.ROOT);
+                if (n.endsWith(".nup") || isNspOrXciName(n)) out.add(f);
+            }
+        }
+        return out;
+    }
+
     static String normalizeId(String id) {
         if (id == null) return "";
         String t = id.trim().toUpperCase(Locale.ROOT);
