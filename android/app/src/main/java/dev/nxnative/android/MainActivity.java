@@ -225,6 +225,11 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
             uri -> {
                 if (uri == null) return;
                 GpuDriver.picked(this, uri, () -> {
+                    GpuDriver.Info sel = GpuDriver.selected(this);
+                    String tid = activeTitleIdForSettings();
+                    if (sel != null && tid != null && !tid.isEmpty()) {
+                        GpuDriver.choice(this, tid, sel.dir.getName());
+                    }
                     if (uiHandle != null) uiHandle.requestRefresh();
                 });
             }

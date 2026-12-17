@@ -136,16 +136,16 @@ object InGameBridge {
 
     val OVERLAY_METRIC_KEYS = listOf(
         "fps" to "FPS",
-        "low1" to "1% Low",
-        "ft" to "Frame Time",
-        "cpu" to "CPU",
+        "graph" to "1% Low",
+        "throttle" to "Throttle",
         "gpu" to "GPU",
-        "ram" to "RAM",
-        "temp" to "Thermals",
+        "cpu" to "CPU",
+        "memory" to "RAM",
+        "battery" to "Battery",
         "soc" to "SoC Temp",
-        "bat" to "Battery",
         "power" to "Power (W)",
         "driver" to "Driver",
+        "tag" to "Build Tag",
     )
 
     val LSFG_MULTS = listOf(2, 3, 4)
