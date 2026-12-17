@@ -126,6 +126,12 @@ object EngineBridge {
         if (raw.isFile) {
             if (candidates.none { it.absolutePath == raw.absolutePath }) candidates.add(raw)
         } else if (raw.isDirectory) {
+            if (DumpLayout.Direct.is(raw)) {
+                runCatching { DumpLayout.Direct.read(raw) }.getOrNull()?.let { m ->
+                    if (m.update != null && m.update.isFile) candidates.add(m.update)
+                    if (m.base != null && m.base.isFile) candidates.add(m.base)
+                }
+            }
             val listed = raw.listFiles()?.filter { it.isFile }?.sortedBy { it.name.lowercase() }.orEmpty()
             for (f in listed) {
                 val n = f.name.lowercase()
@@ -180,7 +186,8 @@ object EngineBridge {
     suspend fun loadLibrary(context: Context): List<GameEntry> = withContext(Dispatchers.IO) {
         val appCtx = context.applicationContext
         Game.load(appCtx).map { g ->
-            val gameExists = g.gameDir.isNotBlank() && File(g.gameDir).exists()
+            val gameFile = if (g.gameDir.isNotBlank()) File(g.gameDir) else null
+            val gameExists = gameFile != null && gameFile.exists() && (!DumpLayout.Direct.is(gameFile) || DumpLayout.Direct.filesExist(gameFile))
             val packExists = g.packDir.isNotBlank() && File(g.packDir).isDirectory
             val status = when {
                 !gameExists -> GameReadinessStatus.MISSING_FILES
