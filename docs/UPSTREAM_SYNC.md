@@ -6,7 +6,7 @@ Tracks the exact commits and watermarks reviewed and cherry-picked from upstream
 
 ## Current Watermarks
 - **Upstream Repo**: `https://github.com/igawa6/peanuts-native.git`
-- **Last Synced / Reviewed Date**: `2026-12-15`
+- **Last Synced / Reviewed Date**: `2026-12-17`
 - **`upstream/main` Watermark**: `a5ff1590ba` (`2026-12-13`)
 - **`upstream/dev` Watermark**: `5acca05bd8` (`2026-12-14`)
 
@@ -25,8 +25,8 @@ git log 5acca05bd8..upstream/dev --oneline
 | `bd22f946` | `main` | 2026-12-11 | Vulkan | **PICKED** | Copy oversized read-only texel buffers that exceed view limits (#2730) |
 | `0cfd21d9` | `dev` | 2026-12-07 | Vulkan | **PICKED** | Recreate Vulkan swapchain after 3 consecutive acquire timeouts |
 | `23a01c33` | `dev` | 2026-12-06 | Vulkan | **PICKED** | Add DM_VK_NO_FB_LOOP=1 alias for game.tsv options |
-| `8d163b31` | `dev` | 2026-12-03 | Build/DLC | **CONFLICT (dm/gfx/tools/shader_split.py, dm/tools/tests/test_split_path_list.py)** | Find imported DLC shaders during Android Prepare |
-| `374121c7` | `dev` | 2026-12-13 | Build/DLC | **CONFLICT (dm/gfx/tools/shader_split.py)** | Keep DLC argument in shader_split reuse key (#1570) |
+| `8d163b31` | `dev` | 2026-12-03 | Build/DLC | **PICKED (ported 2026-12-17)** | Find imported DLC shaders during Android Prepare |
+| `374121c7` | `dev` | 2026-12-13 | Build/DLC | **PICKED (ported 2026-12-17)** | Keep DLC argument in shader_split reuse key (#1570) |
 | `fb115554` | `main` | 2026-12-11 | Importer | **PICKED** | Skip orphan update programs with no base so program 0 builds (#2632) |
 | `793600e8` | `main` | 2026-12-12 | Importer | **PICKED (ported 2026-12-15)** | Probe NSP/XCI files holding >32/64 titles without truncation (#2679) |
 | `a530ba29` | `main` | 2026-12-12 | Host/FS | **PICKED** | Fix RAM disk remounts in shared filesystem host (#1871) |

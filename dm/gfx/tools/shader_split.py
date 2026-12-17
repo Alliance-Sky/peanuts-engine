@@ -5141,6 +5141,20 @@ def path_list(arg):
     try: there = os.path.exists(arg)
     except ValueError: there = False   # a list whose first part names a file that is no .nup
     return [arg] if there else arg.split(',')
+
+
+INDEXED = re.compile(r'([0-9]+)=(.+)', re.S)   # an add-on root with its index: pack_android.py's <index>=<root>
+
+def dlc_roots(arg):
+    """[(name, root)] of the DLC argument. An add-on's files are tagged aoc/<name>/..., its index (the name the profile's tables and the host's DM_AOC_DIR give
+    it): an entry <index>=<root> that names nothing there gives it (pack_android.py, whose roots end in romfs: <file>.nup:addon/<title ID>/romfs,
+    dlc/<title ID>/0/romfs), and a list of those is parted at LIST_SEP only; else None, the root's own name (the phone's nsp-direct.tsv:aoc/<index>, the Mac
+    script's aoc/<index>.img), the list read by path_list as before"""
+    def indexed(e):
+        try: return INDEXED.fullmatch(e) if not os.path.exists(e) else None
+        except ValueError: return None   # a list whose first part names a file that is no .nup (path_list)
+    parts = arg.split(LIST_SEP) if indexed(arg.split(LIST_SEP)[0]) else path_list(arg)
+    return [(m[1], m[2]) if (m := indexed(e)) else (None, e) for e in parts]
 # PEANUTS end
 
 
@@ -5197,11 +5211,21 @@ def split_once():   # PEANUTS: was main(); its outputs are written by save
     romfs_l, main_l, pkg, mapout, factsout = sys.argv[1:6]
     pairsout = sys.argv[6] if len(sys.argv) > 6 else None
     psopairsout = sys.argv[7] if len(sys.argv) > 7 else None   # pso_pairs.tsv: supplemental BAHS program variations and legacy Unity pass-input covers
-    dlc_v = path_list(sys.argv[8]) if len(sys.argv) > 8 and sys.argv[8] else []   # extra content has no ExeFS; each root is the extracted DLC index (PEANUTS: path_list, was split(','))
+    if len(sys.argv) > 8 and sys.argv[8] == '--dump':   # PEANUTS (#1570): the add-ons the game dump holds (a folder or a .nup), found by pack_dump, each with its index
+        if len(sys.argv) != 10: red('--dump requires one game dump path')
+        from pathlib import Path
+        sys.path.insert(0, str(Path(__file__).resolve().parents[3] / 'scripts'))
+        import pack_dump
+        try: app, _, found = pack_dump.scan(Path(sys.argv[9]))
+        except pack_dump.Error as e: red(str(e))
+        addons = [(str(pack_dump.dlc_index(tid, app)), str(found[tid])) for tid in sorted(found)]
+    else:   # extra content has no ExeFS; each root is the extracted DLC index, or is given it (dlc_roots) (PEANUTS: path_list, was split(','))
+        addons = dlc_roots(sys.argv[8]) if len(sys.argv) > 8 and sys.argv[8] else []
+    dlc_n, dlc_v = zip(*addons) if addons else ((), ())
     # Several versions (base game + update): the RomFS and main arguments are comma-separated and paired one to one; the output is their union (keys are content hashes, shaders shared by versions appear once).
     # The first version's source column is unchanged; later versions are prefixed with their workspace directory name (e.g. v327680): /v327680/Shader/…, main@v327680. They sort after the first version, so existing rows keep their package indices.
     romfs_v, main_v = [nup.default_romfs(r) for r in path_list(romfs_l)], path_list(main_l)   # PEANUTS: path_list (was split(',')): a path may hold a comma
-    dlc_v = [nup.default_romfs(r) for r in dlc_v]
+    dlc_v = [nup.default_romfs(root) for _, root in addons]
     if len(romfs_v) != len(main_v): red(f'{len(romfs_v)} RomFS and {len(main_v)} main: they must pair one to one')
     os.environ['DM_SPLIT_MAINS'] = '\n'.join(main_v[::-1])   # PEANUTS: the newest main first, for the readers that need main in the pool's workers (ea_main_image)
     files, results, common, dumps, nros = [], [], None, [], []
@@ -5259,14 +5283,16 @@ def split_once():   # PEANUTS: was main(); its outputs are written by save
             if nm not in v1_names: found += ue_shaders(open(os.path.join(ued, nm), 'rb').read(), f'/ue_shaders/{nm}')   # PEANUTS: v1_names were taken above
         ue_archived = ue_archived or bool(names)   # PEANUTS
         results.append(('main', last_entries(found), var_pairs(found), {}))
-    for romfs in dlc_v:
+    for given, romfs in zip(dlc_n, dlc_v):
         name = os.path.basename(os.path.normpath(romfs))
-        tag = 'aoc/' + (name.removesuffix('.img') if is_image(romfs) else name)
+        tag = 'aoc/' + (given or (name.removesuffix('.img') if is_image(romfs) else name))
         files += sorted(((os.path.join(dp, f), tag + '/' + posix_rel(os.path.join(dp, f), romfs)) for dp, _, fs in os.walk(romfs) for f in fs), key=lambda t: t[1])   # by the '/' path: the same order on every system
     zdicts = {k: v for r in romfs_v + dlc_v for k, v in zs_dicts(r).items()}   # Tears of the Kingdom's zstd dictionaries (zs_dicts)
     J = int(os.environ.get('J', '8'))
     rd = os.environ.get('DM_SPLIT_RESUME')   # the phone's split (PackService): kept results from a stopped run
-    inputs = sys.argv[1:3] + sys.argv[8:]   # the inputs only (RomFS, main and DLC; not the output paths), and main's size and time with the jobs: main gives Unity's common strings to every scan
+    # the inputs only (RomFS, main and DLC; not the output paths), and main's size and time with the jobs: main gives Unity's common strings to every scan. With --dump
+    # (#1570) the add-ons it found, each with its index (the index tags their files); else the argument as given, so a kept split of such a call stays valid
+    inputs = sys.argv[1:3] + ([f'{n}={r}' for n, r in zip(dlc_n, dlc_v)] if sys.argv[8:9] == ['--dump'] else sys.argv[8:])
     mains = [(m, 'main') for m in main_v]
     targeted = os.environ.get('DM_SPLIT_TARGETED') == '1'
     out = None
