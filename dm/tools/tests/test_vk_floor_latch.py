@@ -16,6 +16,9 @@ HARNESS = r'''
 #include <string.h>
 
 static struct { int perf_hint; } V = {0};
+int dm_fps_cap_get(void) { return 60; }
+int nxhost_fps_limit_get(void) { return 60; }
+double mtl_gpu_ms(uint64_t f) { (void)f; return 0.0; }
 static double VKA_ENVF(const char *k, double d) { (void)k; return d; }
 static int VKA_ENV(const char *k, int d) { (void)k; return d; }
 static int g_th_status; static float g_th_headroom = __builtin_nanf("");
@@ -54,6 +57,10 @@ int main(int argc, char **argv) {
             printf("burst %d: held %llu frames\n", b, (unsigned long long)h);
             assert(h < 120);
         }
+    } else if (!strcmp(argv[1], "host_repeated_bursts_gaps")) {
+        g_kg_host = 1; const uint64_t gaps[] = {300, 500, 900};
+        for (int gi = 0; gi < 3; gi++) { run(700, 8.0); assert(g_fl == 0);
+            for (int b = 0; b < 8; b++) { run(gaps[gi], 8.0); assert(g_fl == 0); run(120, 20.0); assert(g_fl == 100); uint64_t h = held_after_burst(); assert(h < 120); } }
     } else if (!strcmp(argv[1], "host_failed_drop_backs_off")) {
         // A drop that has to be taken back within 300 frames still backs off: the next drop waits at least 300 frames.
         g_kg_host = 1;
@@ -121,6 +128,10 @@ class FloorLatch(unittest.TestCase):
     @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
     def test_host_repeated_bursts(self):
         self._run('host_repeated_bursts')
+
+    @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
+    def test_host_repeated_bursts_gaps(self):
+        self._run('host_repeated_bursts_gaps')
 
     @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
     def test_host_failed_drop_backs_off(self):
