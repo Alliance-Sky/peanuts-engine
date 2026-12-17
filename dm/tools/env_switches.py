@@ -33,7 +33,7 @@ READ = r'(?:getenv\(|environ(?:\.get\(|\[))\s*["\'](' + NAME + r')["\']'   # a l
 
 def tracked():
     # android/app/src/main/cpp: the launcher's JNI shim (nxlaunch.c), which reads the game process's own switches (DM_TEST_CRASH)
-    out = subprocess.run(['git', 'ls-files', 'dm', 'scripts', 'peanuts-docs', 'README.md', 'android/app/src/main/cpp'], cwd=REPO, capture_output=True, text=True, encoding='utf-8', check=True).stdout.split('\n')
+    out = subprocess.run(['git', 'ls-files', 'dm', 'scripts', 'peanuts-docs', 'README.md', 'android/app/src/main/cpp', 'android/host/CMakeLists.txt'], cwd=REPO, capture_output=True, text=True, encoding='utf-8', check=True).stdout.split('\n')
     return [p for p in out if p and 'third_party' not in p.split('/')]
 
 
@@ -45,7 +45,7 @@ def scan():
         if not path.is_file(): continue
         text = path.read_text(encoding='utf-8', errors='replace')
         if p.endswith('.md'):
-            for n in set(re.findall(r'`(' + NAME + r')', text)): docs.setdefault(n, set()).add(p)
+            for n in set(re.findall(r'`(' + NAME + r')(?![A-Z0-9_*])', text)): docs.setdefault(n, set()).add(p)
             continue
         if p.endswith('CMakeLists.txt'):   # PEANUTS: a build's compile definitions (DM_NSP_DIRECT) are macros, not switches
             for l in re.findall(r'(?i)^.*compile_definitions.*$', text, re.M): macros |= set(re.findall(NAME, l))
