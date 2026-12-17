@@ -188,6 +188,23 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
             }
     );
 
+    private String pendingExportSavePath;
+
+    private final ActivityResultLauncher<String> createSaveZip = registerForActivityResult(
+            new ActivityResultContracts.CreateDocument("application/zip"),
+            uri -> {
+                String path = pendingExportSavePath;
+                pendingExportSavePath = null;
+                if (uri == null || path == null || path.isEmpty()) return;
+                io.execute(() -> {
+                    String err = SettingsBridge.exportSaveZipBlocking(this, path, uri);
+                    runOnUiThread(() -> android.widget.Toast.makeText(
+                            this, err == null ? "Backup exported to .zip" : err, android.widget.Toast.LENGTH_LONG
+                    ).show());
+                });
+            }
+    );
+
     private final ActivityResultLauncher<String[]> pickSaveZip = registerForActivityResult(
             new ActivityResultContracts.OpenDocument(),
             uri -> {
@@ -413,6 +430,12 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
     @Override
     public void onImportSaveZip() {
         pickSaveZip.launch(new String[]{"application/zip", "application/x-zip-compressed", "*/*"});
+    }
+
+    @Override
+    public void onExportSaveZip(String backupPath, String suggestedName) {
+        pendingExportSavePath = backupPath;
+        createSaveZip.launch(suggestedName != null && !suggestedName.isEmpty() ? suggestedName : "save-backup.zip");
     }
 
     @Override
@@ -1620,8 +1643,20 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                     rejectRow("pack", "Incompatible shader library: " + libProb);
                     return;
                 }
+                File baseInput = selectedBaseInput != null ? selectedBaseInput : selectedGameFolder;
+                boolean readyNow = false;
+                if (baseInput != null && selectedBaseIsNupOrDump) {
+                    BuildCheck.Result bc = BuildCheck.build(existing, baseInput);
+                    if (!bc.ok()) { rejectRow("pack", bc.message != null ? bc.message : "Pack does not match your selected game build."); return; }
+                    readyNow = (libProb == null);
+                }
                 importedPackDir = source;
                 Folders.pickedPack(this, wantTitleId, source.getPath());
+                if (readyNow) {
+                    Profile prof = Profile.of(wantTitleId);
+                    String gName = (prof != null && prof.name != null && !prof.name.isEmpty()) ? prof.name : (selectedBaseName != null && !selectedBaseName.isEmpty() ? selectedBaseName : wantTitleId);
+                    registerReadyGame(wantTitleId, gName, baseInput, source);
+                }
                 String packLabel = "Pack ready (v" + existing.version + ") · shaders included";
                 runOnUiThread(() -> {
                     if (uiHandle != null) {
@@ -1674,6 +1709,11 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
             PackZip.swapIn(part, target);
             importedPackDir = target;
             Folders.pickedPack(this, wantTitleId, target.getPath());
+            if (readyNow && baseInput != null) {
+                Profile prof = Profile.of(wantTitleId);
+                String gName = (prof != null && prof.name != null && !prof.name.isEmpty()) ? prof.name : (selectedBaseName != null && !selectedBaseName.isEmpty() ? selectedBaseName : wantTitleId);
+                registerReadyGame(wantTitleId, gName, baseInput, target);
+            }
 
             String ver = staged.version != null && !staged.version.isEmpty() ? ("v" + staged.version) : "verified";
             final String packLabel = readyNow
@@ -1690,11 +1730,14 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
 
             runOnUiThread(() -> {
                 if (uiHandle != null) {
+                    uiHandle.setVerifying(false, "");
+                    uiHandle.setRowError("pack", "");
                     uiHandle.setPackImported(target.getPath(), packLabel);
                     if (updateGameRow) {
                         uiHandle.setGameFolder(gameFolderPath, gameSummary, true, true);
                     }
                     uiHandle.setBuildProgress(false, false, 0, packLabel, false);
+                    uiHandle.requestRefresh();
                 }
             });
         } catch (Exception e) {

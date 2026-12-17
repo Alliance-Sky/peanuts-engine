@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import dev.nxnative.android.SaveBackupItem
 import dev.nxnative.android.SettingsBridge
 import dev.nxnative.android.ui.theme.LocalPeanutsTheme
 import kotlinx.coroutines.launch
@@ -67,6 +68,7 @@ fun UsersSavesSettingsScreen(
     contentPadding: PaddingValues,
     onBack: () -> Unit,
     onImportSaveZip: () -> Unit,
+    onExportSaveZip: (String, String) -> Unit,
 ) {
     val context = LocalContext.current
     val tokens = LocalPeanutsTheme.current
@@ -76,6 +78,8 @@ fun UsersSavesSettingsScreen(
     var showAddUserDialog by remember { mutableStateOf(false) }
     var newUserName by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var pendingRestore by remember { mutableStateOf<SaveBackupItem?>(null) }
+    var pendingDelete by remember { mutableStateOf<SaveBackupItem?>(null) }
 
     val snap = remember(titleId, refreshTick, localTick) {
         SettingsBridge.loadUsersSaves(context, titleId)
@@ -108,6 +112,43 @@ fun UsersSavesSettingsScreen(
             dismissButton = {
                 TextButton(onClick = { showAddUserDialog = false }) { Text("Cancel") }
             },
+        )
+    }
+
+    pendingRestore?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingRestore = null },
+            title = { Text("Restore Save Backup?") },
+            text = { Text("Restore ${target.whenText.ifBlank { target.name }}? Your current save will be backed up automatically first.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingRestore = null; busy = true
+                    scope.launch {
+                        val r = SettingsBridge.restoreSaveBackup(context, titleId, target.path)
+                        statusBanner = r.fold(onSuccess = { it }, onFailure = { it.message ?: "Restore failed" })
+                        busy = false; localTick++
+                    }
+                }) { Text("Restore", color = tokens.colors.accent) }
+            },
+            dismissButton = { TextButton(onClick = { pendingRestore = null }) { Text("Cancel") } },
+        )
+    }
+
+    pendingDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Delete Backup?") },
+            text = { Text("Permanently delete ${target.whenText.ifBlank { target.name }}? This cannot be undone.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDelete = null; busy = true
+                    scope.launch {
+                        SettingsBridge.deleteSaveBackup(target.path)
+                        statusBanner = "Backup deleted."; busy = false; localTick++
+                    }
+                }) { Text("Delete", color = tokens.colors.statusError) }
+            },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Cancel") } },
         )
     }
 
@@ -240,27 +281,13 @@ fun UsersSavesSettingsScreen(
                                     Text(b.whenText.ifBlank { b.name }, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = tokens.colors.textPrimary)
                                     Text("${b.fileCount} files • ${b.sizeText}", style = MaterialTheme.typography.bodySmall, color = tokens.colors.textSecondary)
                                 }
-                                IconButton(
-                                    enabled = !busy,
-                                    onClick = {
-                                        busy = true
-                                        scope.launch {
-                                            val r = SettingsBridge.restoreSaveBackup(context, titleId, b.path)
-                                            statusBanner = r.fold(onSuccess = { it }, onFailure = { it.message ?: "Restore failed" })
-                                            busy = false
-                                            localTick++
-                                        }
-                                    },
-                                ) {
+                                IconButton(enabled = !busy, onClick = { onExportSaveZip(b.path, SettingsBridge.suggestedSaveZipName(titleId, b.name)) }) {
+                                    Icon(Icons.Filled.Share, contentDescription = "Export .zip", tint = tokens.colors.textSecondary)
+                                }
+                                IconButton(enabled = !busy, onClick = { pendingRestore = b }) {
                                     Icon(Icons.Filled.Restore, contentDescription = "Restore", tint = tokens.colors.accent)
                                 }
-                                IconButton(
-                                    enabled = !busy,
-                                    onClick = {
-                                        SettingsBridge.deleteSaveBackup(b.path)
-                                        localTick++
-                                    },
-                                ) {
+                                IconButton(enabled = !busy, onClick = { pendingDelete = b }) {
                                     Icon(Icons.Filled.Delete, contentDescription = "Delete", tint = tokens.colors.statusError)
                                 }
                             }

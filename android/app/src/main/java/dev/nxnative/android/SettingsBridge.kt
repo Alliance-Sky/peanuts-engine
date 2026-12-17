@@ -258,7 +258,8 @@ object SettingsBridge {
 
     private fun saveAndBackupsDirs(context: Context, titleId: String): Pair<File, File> {
         val g = activeGame(context, titleId)
-        val saveDir = (if (g != null) Folders.save(context, g) else null) ?: AppStorage.save(context, titleId)
+        val baseSaveDir = (if (g != null) Folders.save(context, g) else null) ?: AppStorage.save(context, titleId)
+        val saveDir = Users.saveDir(baseSaveDir, Users.defaultUid(context))
         val shared = if (g != null && g.gameDir != null) {
             Prefs.backupsDir(File(g.gameDir), titleId)
         } else {
@@ -775,7 +776,7 @@ object SettingsBridge {
     suspend fun createSaveBackup(context: Context, titleId: String): Result<String> = withContext(Dispatchers.IO) {
         try {
             val (saveDir, backupsDir) = saveAndBackupsDirs(context, titleId)
-            val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
+            val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
             val b = SaveStore.backup(saveDir, backupsDir, stamp)
             Result.success("Backup created (${b.files} files, ${SaveStore.size(b.bytes)})")
         } catch (e: Exception) {
@@ -787,7 +788,7 @@ object SettingsBridge {
         withContext(Dispatchers.IO) {
             try {
                 val (saveDir, backupsDir) = saveAndBackupsDirs(context, titleId)
-                val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
+                val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
                 SaveStore.restore(File(backupPath), saveDir, backupsDir, stamp)
                 Result.success("Save restored (previous save backed up automatically).")
             } catch (e: Exception) {
@@ -795,8 +796,23 @@ object SettingsBridge {
             }
         }
 
-    fun deleteSaveBackup(backupPath: String) {
-        SaveStore.deleteTree(File(backupPath))
+    suspend fun deleteSaveBackup(backupPath: String) = withContext(Dispatchers.IO) {
+        val dir = File(backupPath)
+        SaveStore.deleteTree(dir)
+        File(dir.path + SaveStore.MANIFEST).delete()
+    }
+
+    fun suggestedSaveZipName(titleId: String, backupName: String): String = SaveZip.zipName(titleId, backupName)
+
+    @JvmStatic
+    fun exportSaveZipBlocking(context: Context, backupPath: String, uri: Uri): String? = try {
+        val dir = File(backupPath)
+        context.contentResolver.openOutputStream(uri)?.use { SaveZip.write(dir, it) }
+            ?: return "Could not open destination .zip file."
+        context.contentResolver.openInputStream(uri)?.use { SaveZip.check(it, dir) }
+            ?: "Could not verify exported .zip file."
+    } catch (e: Exception) {
+        e.message ?: "Save export failed."
     }
 
     @JvmStatic
@@ -809,7 +825,7 @@ object SettingsBridge {
             } ?: return "Could not open save .zip file."
             val root = SaveZip.importRoot(stage)
             val (saveDir, backupsDir) = saveAndBackupsDirs(context, titleId)
-            val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
+            val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
             SaveStore.restore(root, saveDir, backupsDir, stamp)
             null
         } catch (e: Exception) {

@@ -120,6 +120,7 @@ interface LauncherActions {
     fun onPlayGame(titleId: String, name: String, gameDir: String, packDir: String)
     fun onInstallDriverZip()
     fun onImportSaveZip()
+    fun onExportSaveZip(backupPath: String, suggestedName: String)
     fun onImportAmiiboFile()
     fun onImportCheatsFile()
     fun onImportModZip()
@@ -314,6 +315,7 @@ fun LauncherRoot(
                                 contentPadding = innerPadding,
                                 onBack = { settingsRoute = SettingsRoute.HUB },
                                 onImportSaveZip = actions::onImportSaveZip,
+                                onExportSaveZip = actions::onExportSaveZip,
                             )
                             SettingsRoute.SETUP_FILES -> GameSetupFilesSettingsScreen(
                                 titleId = activeTitleId,
