@@ -18,7 +18,6 @@ MODDED_BUILD = JAVA / 'dev/peanuts/build/ModdedBuild.java'
 MAIN = JAVA / 'dev/nxnative/android/MainActivity.java'
 FRONTEND = JAVA / 'dev/nxnative/android/FrontendLaunch.java'
 GAME = JAVA / 'dev/nxnative/android/GameActivity.java'
-SECTION = JAVA / 'dev/peanuts/settings/ModsSection.java'
 
 DRIVER = r'''
 import dev.peanuts.build.ModdedBuild;

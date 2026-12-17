@@ -237,7 +237,6 @@ BESIDE = {
     'android/NOTICE.md': 'the licence notices of the code the APK ships',
     'android/app/src/peanuts/BRANDING.md': "the rebrand's plan, kept as it was",
     'android/app/src/peanuts/HOOKS.md': "the rebrand's hooks, kept as they were",
-    'android/app/src/main/java/dev/peanuts/settings/HOOKS.md': 'notes on the code beside them',
     'android/app/src/main/java/dev/peanuts/ui/HOOKS.md': 'notes on the code beside them',
     'dm/peanuts/import/HOOKS.md': 'notes on the code beside them',
     'dm/peanuts/rt/PORT.md': "the companion runtime port's notes, beside its code",
