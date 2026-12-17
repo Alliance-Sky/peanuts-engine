@@ -31,14 +31,14 @@ def jobs(ss, files, want=None):
     """(jobs, the paths they claim): 0A holds a 48-byte table of the archives and a 16-byte sorted index of entries over 0A..3P. A full run scans each ZIP
     entry's directory in slices of 2,000; a targeted run (want) reads the recorded offsets in slices of 512"""
     by_rel = {r: p for p, r in files}
-    out, taken = [], set()
-    direct_map = map_entries(ss, files) if want is not None else {}
+    out, taken, direct_map = [], set(), None
     for p0, r0 in sorted((p, r) for p, r in files if r == '0A' or r.endswith('/0A')):
         with ss.open(p0, 'rb') as f:
             hdr = f.read(0x30)
             if len(hdr) < 0x30 or hdr[:8] != IDX_MAGIC: continue
             _, ver, n_arch, _, n_ent, _ = struct.unpack('<6Q', hdr)
             if ver != 4 or not (0 < n_arch <= 512): continue
+            if direct_map is None: direct_map = map_entries(ss, files) if want is not None else {}
             archs, cum = [], 0
             for _ in range(n_arch):
                 rec = f.read(48)

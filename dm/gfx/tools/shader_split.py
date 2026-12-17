@@ -2822,12 +2822,12 @@ def trpfs_jobs(files, parts=64, targeted=False):   # PEANUTS: select Trinity pac
     root table {0 pack name hashes [u64], 1 pack offsets [u64]}, each pack a table of its own at its offset. A pack is named through its first file's hash (its own name hash is not a plain FNV-1a of the
     descriptor's name). → ([(path, rel, ((pack offset, pack name), …)), …] in about equal sizes, the paths taken)"""
     from romfs import mmap
-    jobs, taken = [], set()
-    sources = map_sources() if targeted else ()   # PEANUTS: the map is read once, not once per archive root
+    jobs, taken, sources = [], set(), None
     for p, r in files:
         if not p.endswith('.trpfs') or not os.path.exists(p[:-1] + 'd'): continue
         with open(p, 'rb') as f:
             if f.read(8) != ONEPACK: continue
+        if sources is None: sources = map_sources() if targeted else ()   # PEANUTS: the map is read once, only when a .trpfs archive is present
         fd = open(p[:-1] + 'd', 'rb').read()
         try:   # PEANUTS: an index that points outside its own file is a damaged game file (damaged), not a struct.error
             fr = fb_root(fd)

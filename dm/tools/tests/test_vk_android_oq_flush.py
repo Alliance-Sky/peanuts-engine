@@ -152,7 +152,9 @@ class OcclusionFlush(unittest.TestCase):
         body = body[:body.index('\n}\n')]
         flush = re.search(r'vka_rp_end\(\);\s*oq_flush\(\);', body)
         self.assertIsNotNone(flush, 'sub_commit: vka_rp_end then oq_flush')
-        self.assertLess(flush.start(), body.index('int n = g_npost; g_npost = 0;'))
+        take = re.search(r'int n = (?:ops \? )?g_npost(?: : 0)?; g_npost = 0;', body)
+        self.assertIsNotNone(take, 'sub_commit: g_npost snapshot not found')
+        self.assertLess(flush.start(), take.start())
 
 
 if __name__ == '__main__':
