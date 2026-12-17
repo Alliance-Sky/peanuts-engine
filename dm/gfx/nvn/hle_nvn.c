@@ -1437,14 +1437,20 @@ static size_t hostseg_size(const cmd_t *o, int empty_pool, size_t want) {
     (void)o; if (empty_pool) return HOSTSEG_SZ;   // PEANUTS: #807, the small grants outside a recording take a room (cmdarena_grant)
     return want + 16 > HOSTSEG_SZ ? (want + 16 + 0xfff) & ~(size_t)0xfff : HOSTSEG_SZ;   // 16: room for the next JUMP (want holds OP_RESERVE already, this is slack for the alignment)
 }
-// Take a segment of n bytes: origin = the current recording's guest bytes [BEGIN, end of JUMP); if the write pointer is already in a host segment (overflowing again), keep that segment's origin
+// Take a segment of n bytes: origin = the current recording's guest bytes in the last grant through the JUMP; if the write pointer is already in a host segment (overflowing again), keep that segment's origin
 static uint8_t *hostseg_take(const cmd_t *o, size_t n) {
     static unsigned total; uint64_t f = dm_nvn_frame_count(); uint8_t *m = NULL;
     uintptr_t lo = 0, hi = 0, cur = o ? (uintptr_t)o->cur : 0;
     pthread_mutex_lock(&g_hostseg_mu);
     int in_seg = 0;   // by the segment's end too: a small segment can end where another one starts
     for (int i = 0; i < g_nhostseg && cur; i++) if (cur >= (uintptr_t)g_hostseg[i].mem && o->end == g_hostseg[i].mem + g_hostseg[i].n) { lo = g_hostseg[i].org_lo; hi = g_hostseg[i].org_hi; in_seg = 1; break; }
-    if (!in_seg && o && o->recording && o->cur) { lo = o->recording == 1 && o->begin && (uintptr_t)o->begin <= cur ? (uintptr_t)o->begin : cur; hi = cur + 16; }
+    if (!in_seg && o && o->recording && o->cur) {
+        lo = o->recording == 1 && o->begin && (uintptr_t)o->begin <= cur ? (uintptr_t)o->begin : cur;
+        // AddCommandMemory can switch to a disjoint guest block mid-list. begin still names the first block, but used
+        // was reset at the last guest grant. A grant in the gap must not release the segment holding this list's tail.
+        if (cur - lo > o->used) lo = cur - o->used;
+        hi = cur + 16;
+    }
     for (int i = 0; i < g_nhostseg && !m; i++)
         if (!g_hostseg[i].busy && g_hostseg[i].n == n) { g_hostseg[i] = (hostseg_t){ g_hostseg[i].mem, n, f, 1, lo, hi }; m = g_hostseg[i].mem; }
     // PEANUTS: a segment lent to an empty-pool grant (origin 0, no guest range) whose command buffer the game finalized long ago is reusable. BORDERLANDS 3 creates one
@@ -1595,7 +1601,8 @@ NVN(nvnCommandBufferEndRecording, NVNcommandHandle, NVNcommandBuffer *c) {
 NVN(nvnCommandBufferIsRecording, NVNboolean, const NVNcommandBuffer *c) { return ((const cmd_t *)c)->recording != 0; }
 // PEANUTS begin: CopyCommands copies, as in NVN. The game may record over the source's command memory as soon as the copy is made; a CALL into it, read a frame
 // later by the Android replay worker, found other records there (Unicorn Overlord: a record size of pixel data, then a jump into unmapped memory). Inline replay
-// read the CALL at submit time, before the game reused the memory. The source's records are copied into this buffer up to its END, across its JUMPs.
+// read the CALL at submit time, before the game reused the memory. The source's records are copied into this buffer up to its END, across its JUMPs, and a
+// copied record's pointers to the program or textures it carries name its own copies (nvn_capture.c cap_rec_moved, GitHub issue #3304).
 // The largest record the host records: an uniform update of the NVN limit (64 KiB) and its header. A larger size is stale memory, never a record
 enum { CMD_COPY_REC_MAX = (64 << 10) + 64 };
 static void cmd_copy_list(cmd_t *o, const uint8_t *s) {
@@ -1611,7 +1618,8 @@ static void cmd_copy_list(cmd_t *o, const uint8_t *s) {
             static int once; if (!once++) LOG("[RED] CopyCommands: record %u of the source list at %p is not a record (op %u, size %u): the copy stops there", n, (const void *)s, h.op, h.size);
             return;
         }
-        memcpy(cmd_alloc(o, h.size), s, h.size);
+        uint8_t *d = cmd_alloc(o, h.size); memcpy(d, s, h.size);
+        cap_rec_moved(h.op, d + 8, s + 8, h.size);   // the copies a record carries (its program, its textures) are the copy's own, not the source's the game records over
         s += h.size;
     }
 }
