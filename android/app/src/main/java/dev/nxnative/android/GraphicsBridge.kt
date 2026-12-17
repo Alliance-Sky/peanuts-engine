@@ -252,10 +252,8 @@ object GraphicsBridge {
         val rawGpuTs = Prefs.gpuTs(context, titleId)
         val gpuTsMode = when (rawGpuTs) {
             null, "" -> "auto"
-            "0" -> "off"
-            "1", "segment" -> "segment"
-            "2", "submission" -> "submission"
-            else -> rawGpuTs
+            "segment", "1" -> "segment"
+            else -> "submission"
         }
         val instancedDraws = Prefs.instancedDraws(context, titleId)
         val classicPasses = Prefs.classicPasses(context, titleId)
@@ -509,10 +507,9 @@ object GraphicsBridge {
     fun setGpuTs(context: Context, titleId: String, mode: String) {
         val stored = when (mode) {
             "auto" -> null
-            "off" -> "0"
-            "segment" -> "1"
-            "submission" -> "2"
-            else -> mode
+            "segment" -> "segment"
+            "submission" -> "submission"
+            else -> null
         }
         Prefs.gpuTs(context, titleId, stored)
     }
@@ -634,7 +631,6 @@ object GraphicsBridge {
             }
             val info = GpuDriver.install(context, tmp)
             GpuDriver.choice(context, titleId, info.dir.name)
-            GpuDriver.select(context, info)
             Result.success(info.label())
         } catch (e: Throwable) {
             Result.failure(Exception(GpuDriver.why(e)))

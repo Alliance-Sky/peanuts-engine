@@ -369,8 +369,8 @@ object SettingsBridge {
 
     fun setStickMode(context: Context, titleId: String, right: Boolean, mode: String) {
         val k = if (right) "stick_r" else "stick_l"
-        Prefs.open(context, "touch_controls").edit().putString(ControllerSettings.gameKey(k, titleId), mode).commit()
-        TouchControls.stickMode(context, right, mode)
+        val safeMode = if (!right && mode == "swipe") "fixed" else mode
+        Prefs.open(context, "touch_controls").edit().putString(ControllerSettings.gameKey(k, titleId), safeMode).commit()
     }
 
     fun setSwipeSensPct(context: Context, titleId: String, pct: Int) {
@@ -421,11 +421,16 @@ object SettingsBridge {
         dzLeftPct: Int? = null,
         dzRightPct: Int? = null,
         rumbleLevel: Int? = null,
+        titleId: String = "",
     ) {
         val d = InputDevice.getDevice(deviceId) ?: return
         val setup = PadPrefs.get(context, d)
         if (layout != null) setup.layout = layout
-        if (aByLabel != null) setup.aByLabel = aByLabel
+        if (aByLabel != null && setup.aByLabel != aByLabel) {
+            setup.aByLabel = aByLabel
+            val base = if (titleId.isNotEmpty()) Prefs.padMap(context, titleId) else Prefs.padMap(context)
+            setup.map = PadSetup.swapFaces(base, setup.map ?: "")
+        }
         if (dzLeftPct != null) setup.dzLeft = dzLeftPct.coerceIn(0, 50) / 100f
         if (dzRightPct != null) setup.dzRight = dzRightPct.coerceIn(0, 50) / 100f
         if (rumbleLevel != null) setup.rumble = rumbleLevel.coerceIn(0, PadSetup.RUMBLE_NAMES.lastIndex)

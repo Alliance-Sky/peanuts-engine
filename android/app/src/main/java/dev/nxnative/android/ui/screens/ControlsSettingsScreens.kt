@@ -388,6 +388,7 @@ fun TouchControlsSettingsScreen(
                     Text("Left Stick Mode", style = MaterialTheme.typography.bodyMedium, color = tokens.colors.textPrimary)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SettingsBridge.STICK_MODE_VALUES.forEachIndexed { i, mode ->
+                            if (mode == "swipe") return@forEachIndexed
                             FilterChip(
                                 selected = snap.leftStickMode.equals(mode, ignoreCase = true),
                                 onClick = {
@@ -649,7 +650,7 @@ fun PhysicalControllersSettingsScreen(
                                 subtitle = "Off uses Nintendo right-side A / bottom B positions",
                                 checked = pad.aByLabel,
                                 onCheckedChange = {
-                                    SettingsBridge.updateConnectedPad(context, pad.deviceId, aByLabel = it)
+                                    SettingsBridge.updateConnectedPad(context, pad.deviceId, aByLabel = it, titleId = titleId)
                                     localTick++
                                 },
                             )

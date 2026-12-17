@@ -561,8 +561,8 @@ fun GraphicsSettingsScreen(
                                     },
                                 )
                                 GfxDivider()
-                                val gpuTsLabels = listOf("Auto", "Segment", "Submission", "Off")
-                                val gpuTsKeys = listOf("auto", "segment", "submission", "off")
+                                val gpuTsLabels = listOf("Auto", "Segment", "Submission")
+                                val gpuTsKeys = listOf("auto", "segment", "submission")
                                 GfxChoiceGroup(
                                     title = "GPU Timing",
                                     subtitle = "Vulkan timestamp query mode for NVN GPU timing. Next start.",
