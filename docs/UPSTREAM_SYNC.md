@@ -2,7 +2,7 @@
 
 Tracks the exact commits and watermarks reviewed and cherry-picked from upstream into `peanuts-engine` (`main`).
 
-> **Mandatory Rule:** Update this file **every time** you sync or cherry-pick commits from `upstream/main` or `upstream/dev`. Always bump the **Last Synced / Reviewed Date**, update both **Watermark SHAs**, and log every newly picked or intentionally skipped commit in the same commit/PR so future syncs know the exact starting point.
+> **Mandatory Rule:** Update this file **every time** you sync or cherry-pick commits from `upstream/main` or `upstream/dev`. Always bump the **Last Synced / Reviewed Date**, update both **Watermark SHAs**, and log every newly picked or intentionally skipped commit/PR (including its touched files) in the same commit/PR so future syncs know the exact starting point.
 
 ## Current Watermarks
 - **Upstream Repo**: `https://github.com/igawa6/peanuts-native.git`
@@ -84,3 +84,23 @@ git log e3757a34..upstream/dev --oneline
 
 ## Notes on Stripped Paths
 When cherry-picking upstream commits, changes under `peanuts-docs/`, `android/README.md`, and legacy View-based settings/UI classes (`dev/peanuts/settings/`, `LibraryScanner.java`) are intentionally omitted to keep `peanuts-engine` debloated and Compose-only.
+
+## Touched Files Map (Recent Picks & Skips — Quick Conflict Reference)
+- **Picked (`0.2.2` / `dev` / PRs):**
+  - `ea4f6904`: `vka_panel.h`, `vka_present.c`, `t_android_panel.c`
+  - `ec43119c`: `dm/host/hle_fs.c`, `dm/host/tests/t_fs.c`
+  - `b35bfff5`: `PackService.java`
+  - `86411684`: `GameActivity.java`, `RunningDisplayMode.java`, `RunningDisplayPolicy.java`, `test_running_display.py`
+  - `fb24e7da`: `hle_audren.c`, `t_audren_hold.c`, `t_audren_layout.c`, `t_audren_work.c`
+  - `133ccfae`: `dm/gfx/nvn/hle_nvn.c`, `dm/gfx/tests/t_nvn.c`
+  - `dfa15b40`: `OtherApp.java`, `Prepare.java`, `OtherAppJvmTest.java`, `test_other_app_job.py`
+  - `PR #3326`: `dm/gfx/nvn/hle_nvn.c`, `nvn_capture.c`, `nvn_capture.h`
+  - `PR #2975`: `dm/host/hle_thread.c`
+  - `PR #2967`: `dm/gfx/vk_android/vka_present.c`
+- **Skipped (Diverged / Regression-Prone Files):**
+  - `e1d39f5a`: `vka_dev.c`, `vka_present.c` (host-DCVS throttling)
+  - `9909a8f0` + 9 DOOM Eternal commits: `vka_spanix.h`, `vka_tex.c`, `vka_mem.c`, `vka_draw.c`, `hle_nvn.c`
+  - `PR #3305`, `PR #3356`: `vka_spanix.h`, `vka_tex.c`, `vka_draw.c` (fixes for skipped `9909a8f0`)
+  - `PR #3134`: `vka_draw.c` (`ds_forget` Turnip overhead)
+  - `PR #1590`: `vk_android.h`, `vka_present.c`, `peanuts_graph.c` (HUD ABI churn)
+  - `29adaf55..e3757a34`: `dm/ -> engine/`, `android/ -> app/` restructure
