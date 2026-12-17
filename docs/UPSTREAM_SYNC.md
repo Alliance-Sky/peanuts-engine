@@ -7,13 +7,13 @@ Tracks the exact commits and watermarks reviewed and cherry-picked from upstream
 ## Current Watermarks
 - **Upstream Repo**: `https://github.com/igawa6/peanuts-native.git`
 - **Last Synced / Reviewed Date**: `2026-12-17`
-- **`upstream/main` Watermark**: `a5ff1590ba` (`2026-12-13`)
+- **`upstream/main` Watermark**: `b208b0cc` (`2026-12-16`, `v0.2.2.1-1` — selectively audited; kept `0.2.1` Vulkan/DCVS baseline)
 - **`upstream/dev` Watermark**: `5acca05bd8` (`2026-12-14`)
 
 ## How to Check for New Upstream Commits Next Time
 ```bash
 git fetch upstream main dev
-git log a5ff1590ba..upstream/main --oneline
+git log b208b0cc..upstream/main --oneline
 git log 5acca05bd8..upstream/dev --oneline
 ```
 
@@ -43,6 +43,10 @@ git log 5acca05bd8..upstream/dev --oneline
 | `94231555` | `dev` | 2026-12-09 | Host/Mem | **PICKED** | Log refused address-region requests |
 | `c46b9449` | `dev` | 2026-12-03 | Shaders | **PICKED** | Read MonoGame MGFX version 10 effects in shader_split |
 | `c149a92a` | `dev` | 2026-12-13 | Shaders | **PICKED** | MGFX v10 review fixes and tests |
+| `ea4f6904` | `main` | 2026-12-11 | Vulkan/Display | **PICKED (2026-12-17)** | Vote 120 Hz when fps cap has no exact panel mode (`vka_present`) |
+| `ec43119c` | `main` | 2026-12-11 | Host/FS | **PICKED (2026-12-17)** | Held save mount refuses duplicate mount until `Unmount` (`hle_fs`) |
+| `b35bfff5` | `main` | 2026-12-15 | Build/Packer | **PICKED (2026-12-17)** | Pass phone `nvn_shdump` folder to `shader_split` (`DM_NVN_SHDUMP_DIR`) |
+| `86411684` | `main` | 2026-12-15 | Display/LSFG | **PICKED (ported 2026-12-17)** | Request generated refresh rate while LSFG frame generation is active |
 
 | `acf753de` | `main` | 2026-12-12 | Touch | **CONFLICT (android/app/src/jvmtest/java/dev/peanuts/touch/ControlsDocJvmTest.java, android/app/src/jvmtest/java/dev/peanuts/touch/EditorModelJvmTest.java, android/app/src/jvmtest/java/dev/peanuts/touch/PncJvmTest.java) (2026-12-15)** | Each button its own opacity and color |
 | `a289b8be` | `main` | 2026-12-12 | Touch | **CONFLICT (android/app/src/main/java/dev/nxnative/android/TouchColors.java, android/app/src/main/java/dev/nxnative/android/TouchPage.java, android/app/src/main/java/dev/peanuts/touch/ControlsDoc.java) (2026-12-15)** | .pnc keeps newer fields and adapts across screen sizes |
@@ -62,6 +66,12 @@ git log 5acca05bd8..upstream/dev --oneline
 | `7e014202` | `dev` | 2026-12-06 | Mods on NSP/XCI touches legacy ModsSection.java (port manually to Compose Mods if needed) |
 | `3dc6e6f9` | `dev` | 2026-12-10 | Local Wireless hook (local wireless is intentionally stripped from peanuts-engine) |
 | `a5ff1590 / 8d8214e7` | `main` | 2026-12-13 | Upstream game catalog, credits, and Thor-specific README/FAQ |
+| `e1d39f5a` | `main` | 2026-12-15 | Host-DCVS `floor_auto` stricter gating (skipped to avoid 0.2.2 frame-pacing regressions) |
+| `525b8dec`, `72830b31`, `9909a8f0`, `23f745cd`, `3f2142f2`, `a66cece1`, `75de0315`, `f55afd16` | `main` | 2026-12-11..15 | Batch of 8 Vulkan/NVN hot-path caching rewrites from 0.2.2 (skipped to preserve clean 0.2.1 perf baseline) |
+| `c9a57f1a` | `main` | 2026-12-15 | 0.2.2.1 revert of `6108630c` shader chain bump (not needed since `6108630c` was skipped) |
+| `fce364ed` | `main` | 2026-12-15 | `test_uepak_zstd.py` requires unported `uepak.zstd_mod()` Zstd block reader |
+| `1c2588bd` | `main` | 2026-12-16 | Touches stripped legacy `ControllersActivity.java` (replaced by Compose `ControlsSettingsScreens.kt`) |
+| `b208b0cc`, `e89029eb`, `e6d83b13`, `7ee9f0c9`, `296c6813`, `83e48a87`, `a7d0b1a1`, `b1413d7c`, `6d6b8445`, `5bbb326c` | `main` | 2026-12-15..16 | Upstream 0.2.2 / 0.2.2.1 release badges, catalogs, credits, and Thor README/FAQ |
 
 ## Notes on Stripped Paths
 When cherry-picking upstream commits, changes under `peanuts-docs/`, `android/README.md`, and legacy View-based settings/UI classes (`dev/peanuts/settings/`, `LibraryScanner.java`) are intentionally omitted to keep `peanuts-engine` debloated and Compose-only.

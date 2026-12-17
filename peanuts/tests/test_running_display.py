@@ -92,7 +92,7 @@ public class DisplayTest {
         window.update(activity,"120 0 30 30",0); expect(activity.window.updates,updates);
         window.update(activity,"120 0 60 60",0); expect(activity.window.attrs.preferredDisplayModeId,0);
         window.update(activity,"120 0 30 30",0);
-        window.update(activity,"120 0 30 30",1); expect(activity.window.attrs.preferredDisplayModeId,0);
+        window.update(activity,"120 0 30 30",1); expect(activity.window.attrs.preferredDisplayModeId,4);   // a 30 cap at frame generation 2x shows 60: the panel's 60 Hz stays
         window.update(activity,"120 0 30 30",0); activity.display=null;
         window.update(activity,"120 0 30 30",0); expect(activity.window.attrs.preferredDisplayModeId,0);
         activity.window.attrs.preferredDisplayModeId=4; window.clear(activity);
@@ -123,6 +123,34 @@ public class DisplayTest {
         window.update(tv,"60 0 60 60",1); expect(tv.window.attrs.preferredDisplayModeId,0);   // frame generation decides its own rate
         dev.peanuts.Screens.tv=false;
         window.update(tv,"60 0 60 60",0); expect(tv.window.attrs.preferredDisplayModeId,0);
+        // frame generation asks for the rate it generates (shownRate, framegenMode)
+        expect(RunningDisplayPolicy.shownRate(45,1,2,90),90); expect(RunningDisplayPolicy.shownRate(45,1,2,0),90);
+        expect(RunningDisplayPolicy.shownRate(60,1,3,0),180); expect(RunningDisplayPolicy.shownRate(30,1,4,0),120);
+        expect(RunningDisplayPolicy.shownRate(45,0,2,90),45); expect(RunningDisplayPolicy.shownRate(0,1,2,90),0);
+        expect(RunningDisplayPolicy.shownRate(60,1,0,0),120); expect(RunningDisplayPolicy.shownRate(60,1,9,0),240);
+        Mode[] panel={new Mode(1,1920,1080,120),new Mode(3,1920,1080,60),new Mode(6,1920,1080,90),new Mode(7,1920,1080,144)};
+        expect(RunningDisplayPolicy.framegenMode(90,0,1920,1080,60,panel),6);
+        expect(RunningDisplayPolicy.framegenMode(90,6,1920,1080,90,panel),6);
+        expect(RunningDisplayPolicy.framegenMode(120,0,1920,1080,60,panel),1);
+        expect(RunningDisplayPolicy.framegenMode(180,0,1920,1080,60,panel),0);
+        expect(RunningDisplayPolicy.framegenMode(90,0,1920,1080,144,panel),6);
+        expect(RunningDisplayPolicy.framegenMode(90,0,1920,1080,60,new Mode[]{new Mode(3,1920,1080,60)}),0);
+        expect(RunningDisplayPolicy.framegenMode(90,0,1920,1080,60,new Mode[]{new Mode(5,1280,720,90)}),0);
+        expect(RunningDisplayPolicy.framegenMode(0,0,1920,1080,60,panel),0);
+        expect(RunningDisplayPolicy.framegenMode(60,0,1920,1080,144,panel),3);
+        expect(RunningDisplayPolicy.framegenMode(60,0,1920,1080,120,panel),0);
+        Activity fg=new Activity();
+        android.view.Display.Mode p60b=new android.view.Display.Mode(3,1920,1080,60), p90=new android.view.Display.Mode(6,1920,1080,90),
+                p144=new android.view.Display.Mode(7,1920,1080,144);
+        fg.display=new android.view.Display(p60b,new android.view.Display.Mode[]{p60b,p90,p144});
+        window.clear(fg); fg.window.attrs.preferredDisplayModeId=0;
+        window.update(fg,"45 16 60 0",1,90,2); expect(fg.window.attrs.preferredDisplayModeId,6);
+        fg.display=new android.view.Display(p90,new android.view.Display.Mode[]{p60b,p90,p144});
+        for(int i=0;i<6;i++){window.update(fg,"45 16 60 0",1,90,2); expect(fg.window.attrs.preferredDisplayModeId,6);}
+        window.update(fg,"60 0 60 60",1,0,2); expect(fg.window.attrs.preferredDisplayModeId,7);
+        window.update(fg,"60 0 60 60",0,0,2); expect(fg.window.attrs.preferredDisplayModeId,0);
+        fg.display=new android.view.Display(p60b,new android.view.Display.Mode[]{p60b});
+        window.update(fg,"60 0 60 60",1,120,2); expect(fg.window.attrs.preferredDisplayModeId,0);
     }
 }
 ''',

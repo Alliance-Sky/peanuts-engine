@@ -8,6 +8,11 @@ import android.view.WindowManager;
 /** Platform mitigation for uneven 30 fps presentation observed in a high-refresh display mode; its cause remains open. */
 public final class RunningDisplayMode {
     public void update(Activity activity, String status, int frameGenerationEnabled) {
+        update(activity, status, frameGenerationEnabled, 0, 0);
+    }
+
+    /** target / mult: frame generation's target rate (0: a fixed multiplier) and multiplier, the rate the window shows then (RunningDisplayPolicy.shownRate) */
+    public void update(Activity activity, String status, int frameGenerationEnabled, int target, int mult) {
         Display display = activity.getDisplay();
         int selected = 0;
         if (display != null) {
@@ -20,6 +25,9 @@ public final class RunningDisplayMode {
             }
             selected = RunningDisplayPolicy.mode(RunningDisplayPolicy.effectiveCap(status), frameGenerationEnabled,
                     current.getPhysicalWidth(), current.getPhysicalHeight(), modes);
+            if (selected == 0 && frameGenerationEnabled != 0 && !dev.peanuts.Screens.onTv(activity))
+                selected = RunningDisplayPolicy.framegenMode(RunningDisplayPolicy.shownRate(RunningDisplayPolicy.contentRate(status), frameGenerationEnabled, mult, target),
+                        activity.getWindow().getAttributes().preferredDisplayModeId, current.getPhysicalWidth(), current.getPhysicalHeight(), current.getRefreshRate(), modes);
             if (selected == 0 && frameGenerationEnabled == 0) selected = tv(activity, display, modes);
         }
         apply(activity, selected);
