@@ -24,3 +24,11 @@
 -keep public class * extends android.app.Service
 -keep public class * extends android.content.BroadcastReceiver
 -keep public class * extends android.content.ContentProvider
+
+# 6. Keep JNI callbacks looked up via GetMethodID on runtime object classes (including synthetic lambdas)
+-keepclassmembers class * implements dev.peanuts.importer.Native$Progress {
+    public void on(java.lang.String, long, long);
+}
+-keepclassmembers class * {
+    void onRumble(int, float, float);
+}
