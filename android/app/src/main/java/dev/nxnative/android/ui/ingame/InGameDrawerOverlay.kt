@@ -501,21 +501,28 @@ private fun PerfTabContent(
             )
             if (snap.lsfgEnabled) {
                 DrawerDivider()
-                Text("Multiplier", style = MaterialTheme.typography.labelMedium, color = tokens.colors.textSecondary)
+                Text("Target FPS", style = MaterialTheme.typography.labelMedium, color = tokens.colors.textSecondary)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    InGameBridge.LSFG_MULTS.forEach { m ->
+                    InGameBridge.LSFG_TARGETS.forEach { tgt ->
                         FilterChip(
-                            selected = snap.lsfgMultiplier == m,
-                            onClick = {
-                                InGameBridge.setFrameGenLive(context, true, m, snap.lsfgTarget, snap.lsfgFlow)
-                                onChanged()
-                            },
-                            label = { Text("${m}x") },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = tokens.colors.accent.copy(alpha = 0.22f),
-                                selectedLabelColor = tokens.colors.accent,
-                            ),
+                            selected = snap.lsfgTarget == tgt,
+                            onClick = { InGameBridge.setFrameGenLive(context, true, snap.lsfgMultiplier, tgt, snap.lsfgFlow); onChanged() },
+                            label = { Text(if (tgt == 0) "Fixed" else "$tgt") },
+                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = tokens.colors.accent.copy(alpha = 0.22f), selectedLabelColor = tokens.colors.accent),
                         )
+                    }
+                }
+                if (snap.lsfgTarget == 0) {
+                    Text("Multiplier", style = MaterialTheme.typography.labelMedium, color = tokens.colors.textSecondary)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        InGameBridge.LSFG_MULTS.forEach { m ->
+                            FilterChip(
+                                selected = snap.lsfgMultiplier == m,
+                                onClick = { InGameBridge.setFrameGenLive(context, true, m, 0, snap.lsfgFlow); onChanged() },
+                                label = { Text("${m}x") },
+                                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = tokens.colors.accent.copy(alpha = 0.22f), selectedLabelColor = tokens.colors.accent),
+                            )
+                        }
                     }
                 }
                 Text("Flow Scale", style = MaterialTheme.typography.labelMedium, color = tokens.colors.textSecondary)
