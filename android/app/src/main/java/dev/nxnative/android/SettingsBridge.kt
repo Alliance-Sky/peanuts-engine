@@ -843,6 +843,7 @@ object SettingsBridge {
     }
 
     fun setKeepScreenOnBuild(context: Context, on: Boolean) = Prefs.keepScreenPreparing(context, on)
+    fun directNsp(context: Context): Boolean = PeanutsPrefs.directNsp(context)
     fun setDirectNsp(context: Context, on: Boolean) = PeanutsPrefs.directNsp(context, on)
     fun setBuildOnlyCharging(context: Context, on: Boolean) = PeanutsPrefs.buildOnlyCharging(context, on)
     fun setBuildOvernight(context: Context, on: Boolean) = PeanutsPrefs.buildOvernight(context, on)

@@ -93,6 +93,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.nxnative.android.EngineBridge
+import dev.nxnative.android.SettingsBridge
 import dev.nxnative.android.ui.adaptive.AdaptivePostureState
 import dev.nxnative.android.ui.adaptive.rememberAdaptivePostureState
 import dev.nxnative.android.ui.config.LocalUiConfig
@@ -446,6 +447,8 @@ private fun SingleGameSetupStage(
     actions: LauncherActions,
 ) {
     val tokens = LocalPeanutsTheme.current
+    val context = LocalContext.current
+    var directNsp by remember { mutableStateOf(SettingsBridge.directNsp(context)) }
     val setup = state.setup
     val build = state.buildProgress
     val profile = state.activeProfile
@@ -512,6 +515,21 @@ private fun SingleGameSetupStage(
                 completed = setup.hasAllFilesAccess,
                 required = true,
                 onClick = actions::onAllowFilesAccess,
+            )
+
+            SetupToggleRow(
+                icon = Icons.Filled.FolderOpen,
+                title = "Load Direct NSP/XCI",
+                subtitle = if (directNsp) {
+                    "Reads NSP/XCI directly without creating a .nup copy (requires prod.keys)"
+                } else {
+                    "Skip creating a .nup copy and load NSP/XCI directly"
+                },
+                checked = directNsp,
+                onCheckedChange = {
+                    directNsp = it
+                    SettingsBridge.setDirectNsp(context, it)
+                },
             )
 
             SetupItemRow(
@@ -1170,6 +1188,46 @@ private fun GameThumbnail(
                     modifier = Modifier.size(size * 0.42f),
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun SetupToggleRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val tokens = LocalPeanutsTheme.current
+    var isFocused by remember { mutableStateOf(false) }
+    val borderColor = when {
+        isFocused -> tokens.colors.accent
+        checked -> tokens.colors.statusReady.copy(alpha = 0.45f)
+        else -> tokens.colors.borderSubtle
+    }
+    val tint = if (checked) tokens.colors.statusReady else tokens.colors.accent
+    Surface(
+        onClick = { onCheckedChange(!checked) },
+        shape = MaterialTheme.shapes.medium,
+        color = if (isFocused) tokens.colors.surfaceElevated else tokens.colors.surface,
+        border = BorderStroke(if (isFocused) 2.dp else 1.dp, borderColor),
+        modifier = Modifier
+            .fillMaxWidth()
+            .onFocusChanged { isFocused = it.isFocused },
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, color = tokens.colors.textPrimary)
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = tokens.colors.textSecondary)
+            }
+            Switch(checked = checked, onCheckedChange = onCheckedChange)
         }
     }
 }
