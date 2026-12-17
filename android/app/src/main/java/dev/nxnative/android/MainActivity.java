@@ -629,9 +629,14 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
 
         EngineBridge.ensureGameIcon(this, res.titleId, res.baseInput != null ? res.baseInput.getPath() : dir.getPath());
         File existingReadyPack = findReusableReadyPack(dir, res.baseInput, res.titleId);
+        boolean compressedDirectNote = false;
+        if (!res.isNupOrDump && res.baseInput != null && PeanutsPrefs.directNsp(this)) {
+            String bn = res.baseInput.getName().toLowerCase(Locale.ROOT);
+            compressedDirectNote = bn.endsWith(".nsz") || bn.endsWith(".xcz");
+        }
         final String folderSummary = existingReadyPack != null
                 ? res.summary + " • Existing build found (no rebuild needed)"
-                : res.summary;
+                : (compressedDirectNote ? res.summary + " • Compressed (.nsz/.xcz): will build .nup" : res.summary);
         final boolean hasReadyPack = existingReadyPack != null;
 
         runOnUiThread(() -> {
@@ -658,6 +663,32 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                 rejectRow("dlc", "Cleared: separate DLC folder is not used with a .nup or dump folder.");
             } else {
                 validateAndApplyDlcFolder(selectedDlcFolder);
+            }
+        }
+
+        // Auto-detect matching Update and DLC files co-located in the same Game Folder.
+        if (!res.isNupOrDump && !hasReadyPack) {
+            if (selectedUpdateFolder == null && !res.includesSupportedUpdate) {
+                SetupValidator.UpdateFolderResult autoUpd = SetupValidator.validateUpdateFolder(
+                        dir, keysReady, res.appId, profile, f -> ImporterPort.get().probe(f.getPath()));
+                if (autoUpd.valid) {
+                    selectedUpdateFolder = dir;
+                    selectedUpdateFile = autoUpd.updateFile;
+                    runOnUiThread(() -> {
+                        if (uiHandle != null) uiHandle.setUpdateFolder(dir.getPath(), autoUpd.summary);
+                    });
+                }
+            }
+            if (selectedDlcFolder == null) {
+                SetupValidator.DlcFolderResult autoDlc = SetupValidator.validateDlcFolder(
+                        dir, keysReady, res.appId, profile, f -> ImporterPort.get().probe(f.getPath()));
+                if (autoDlc.valid) {
+                    selectedDlcFolder = dir;
+                    selectedDlcFiles = new ArrayList<>(autoDlc.dlcFiles);
+                    runOnUiThread(() -> {
+                        if (uiHandle != null) uiHandle.setDlcFolder(dir.getPath(), autoDlc.summary, autoDlc.dlcFiles.size());
+                    });
+                }
             }
         }
     }
@@ -1362,6 +1393,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
         String tidUpper = titleId.toUpperCase(Locale.ROOT);
         File gameInput = baseInput != null ? baseInput : gameFolder;
         if (gameInput == null || !gameInput.exists()) return null;
+        if (gameInput.isFile() && SetupValidator.isNspOrXciName(gameInput.getName())) return null;
 
         List<File> candidates = new ArrayList<>();
         if (importedPackDir != null) candidates.add(importedPackDir);
