@@ -87,6 +87,16 @@ int main(int argc, char **argv) {
         g_th_headroom = 0.80f; run(5, 20.0); assert(g_fl == 100);
         g_th_headroom = __builtin_nanf(""); g_th_status = 3; run(5, 20.0); assert(g_fl == 0);
         g_th_status = 2; run(5, 20.0); assert(g_fl == 100);
+    } else if (!strcmp(argv[1], "host_backoff_capped_at_1200")) {
+        g_kg_host = 1;
+        run(200, 20.0); assert(g_fl == 100);
+        for (int i = 0; i < 4; i++) {
+            uint64_t wait = held_after_burst();
+            assert(g_fl == 0 && wait <= 1260);
+            run(40, 20.0); assert(g_fl == 100);
+        }
+        uint64_t h = held_after_burst();
+        assert(h >= 1150 && h <= 1260);
     } else {
         return 2;
     }
@@ -127,6 +137,10 @@ class FloorLatch(unittest.TestCase):
     @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
     def test_thermal_headroom_releases_floor(self):
         self._run('thermal_headroom_releases_floor')
+
+    @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
+    def test_host_backoff_capped_at_1200(self):
+        self._run('host_backoff_capped_at_1200')
 
 
 if __name__ == '__main__':
