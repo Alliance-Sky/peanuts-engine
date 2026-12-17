@@ -40,4 +40,6 @@ Non-essential multi-platform bloat (Apple/macOS/iOS, Windows, Nintendo Online, d
    GitHub Actions CI builds the standalone APK automatically via `.github/workflows/build-standalone-apk.yml`.
 
 ## Customizing for Your Own Game Fork
+For runtime per-game tuning without rebuilding the engine, see [`docs/PROFILE_ENV_OVERRIDES.md`](docs/PROFILE_ENV_OVERRIDES.md).
+
 See [`docs/STANDALONE_UI_GUIDE.md`](docs/STANDALONE_UI_GUIDE.md) for the complete fork checklist (`ui_config.json`, Gradle properties, custom cover art, accent themes, controller navigation, and profile wiring).
