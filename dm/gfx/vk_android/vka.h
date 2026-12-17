@@ -221,6 +221,7 @@ int vka_qtrace_on(void);
 void vka_qtrace_dump(void);
 void vka_after(uint64_t fence, void (*fn)(void *), void *arg);   // deferred destruction: fn(arg) once fence is done
 int vka_thermal_status(void);   // cached 1 Hz AThermal_getCurrentThermalStatus (-1 if unavailable; vka_perf.c)
+float vka_thermal_headroom(void);   // cached 10 s AThermal_getThermalHeadroom(0) (NaN if unavailable; vka_perf.c)
 
 // Host-visible scratch memory for one submission (uploads, deswizzled texels, readbacks); valid until the submission's fence
 typedef struct { VkBuffer buf; uint8_t *ptr; VkDeviceSize off; } vka_span;

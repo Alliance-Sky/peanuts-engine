@@ -1253,9 +1253,14 @@ static int floor_auto(int top, uint64_t f) {
     double p90 = v[n * 9 / 10] / 1e6, per = vka_floor_period_ns() / 1e6;
     int was = cur;
     g_p90_sum += p90; g_p90_n++;
-    if (vka_thermal_status() >= 3) {   // PEANUTS: SEVERE/CRITICAL thermal status: release GPU clock floor instead of fighting the thermal governor
-        cur = 0;
-        if (cur != was) { changed_f = f; if (VKA_ENV("DM_VK_GPU_FLOOR_LOG", 0)) VLOG("GPU clock floor %d -> 0 %%: frame %llu, thermal severe", was, (unsigned long long)f); }
+    static uint64_t hold_until, backoff = 300, lowered_f;
+    static int th_rel;   // PEANUTS: thermal-headroom hysteresis latch (OEMs like OnePlus keep thermal_status=0 while headroom >= 0.95)
+    int ts = vka_thermal_status(); float hr = vka_thermal_headroom();
+    if (ts >= 3 || hr >= 0.95f) th_rel = 1;
+    else if (th_rel && ts < 3 && !(hr >= 0.85f)) th_rel = 0;
+    if (th_rel) {
+        cur = 0; lowered_f = 0;
+        if (cur != was) { changed_f = f; if (VKA_ENV("DM_VK_GPU_FLOOR_LOG", 0)) VLOG("GPU clock floor %d -> 0 %%: frame %llu, thermal (status %d, headroom %.2f)", was, (unsigned long long)f, ts, hr); }
         g_floor_frames[0]++;
         return 0;
     }
@@ -1266,17 +1271,17 @@ static int floor_auto(int top, uint64_t f) {
     // A step down that has to be taken back within 300 frames is not tried again for a while (300 frames, doubling up to 4,800 each time it fails again): on the Adreno
     // 840 a floor of 75 instead of 100 added 5-15 ms to the level's span at once, and on host-DCVS the KGSL idle hysteresis + 30-frame window can take ~100-150 frames
     // to reflect a failed drop.
-    static uint64_t hold_until, backoff = 300, lowered_f;
     int step = host_bin ? top : 25;   // PEANUTS: #506
+    int can_drop = cur > 0 && p90 < per - lo && f - changed_f >= 60 && (f >= hold_until || p90 < per * 0.35);
     // PEANUTS: on "highest only" kernels the raise waits until the frames run over the period (DM_VK_GPU_FLOOR_OVER, ms, default 0.5): at the governor's own
     // clock a frame's span sits just under the period (Super Mario Bros. Wonder's map on the Thor: 9 ms at 680 MHz, 15.8 ms at 550, 59.3 fps either way), so the
     // raise within 1 ms of the period sent it straight back to the highest clock and the floor never left it (2026-11-30)
     if (host_bin ? p90 > per + VKA_ENVF("DM_VK_GPU_FLOOR_OVER", 0.5) : p90 > per - 0.5) cur = top;
     // PEANUTS: a step down only from above 0 (cur > 0): at 0 the calm frames rewrote lowered_f every frame, so a drop never counted as held (the
     // reset below), the backoff only doubled and each boost held the highest clock up to 4,800 frames (#606, 2026-12-08; found in #1799)
-    else if (host_bin) { if (cur > 0 && p90 < per - lo && f - changed_f >= 60 && f >= hold_until) { cur = 0; lowered_f = f; } }
+    else if (host_bin) { if (can_drop) { cur = 0; lowered_f = f; } }
     else if (p90 > per - hi) cur = cur + step > top ? top : cur + step;   // PEANUTS: #506
-    else if (cur > 0 && p90 < per - lo && f - changed_f >= 60 && f >= hold_until) { cur = cur - step < 0 ? 0 : cur - step; lowered_f = f; }
+    else if (can_drop) { cur = cur - step < 0 ? 0 : cur - step; lowered_f = f; }
     if (cur > was && lowered_f && f - lowered_f < 300) { hold_until = f + backoff; backoff = backoff * 2 > 4800 ? 4800 : backoff * 2; lowered_f = 0; }
     if (lowered_f && f - lowered_f > 600) { backoff = 300; lowered_f = 0; }   // a step down that held
     if (cur != was) { changed_f = f; if (VKA_ENV("DM_VK_GPU_FLOOR_LOG", 0)) VLOG("GPU clock floor %d -> %d %%: frame %llu, span p90 %.1f ms of %.1f", was, cur, (unsigned long long)f, p90, per); }

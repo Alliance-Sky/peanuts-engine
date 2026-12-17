@@ -18,6 +18,9 @@ HARNESS = r'''
 static struct { int perf_hint; } V = {0};
 static double VKA_ENVF(const char *k, double d) { (void)k; return d; }
 static int VKA_ENV(const char *k, int d) { (void)k; return d; }
+static int g_th_status; static float g_th_headroom = __builtin_nanf("");
+static int vka_thermal_status(void) { return g_th_status; }
+static float vka_thermal_headroom(void) { return g_th_headroom; }
 #define VLOG(...) ((void)0)
 
 @BLOCK@
@@ -70,6 +73,20 @@ int main(int argc, char **argv) {
             for (; n < 8000; n++) { run(1, 8.0); if (g_fl == 0) break; }
             assert(n < 600);
         }
+    } else if (!strcmp(argv[1], "host_light_scene_bypasses_hold")) {
+        g_kg_host = 1;
+        run(200, 20.0); assert(g_fl == 100);
+        run(100, 8.0); assert(g_fl == 0);
+        run(40, 20.0); assert(g_fl == 100);
+        run(100, 4.5); assert(g_fl == 0);
+    } else if (!strcmp(argv[1], "thermal_headroom_releases_floor")) {
+        g_kg_host = 1;
+        run(200, 20.0); assert(g_fl == 100);
+        g_th_headroom = 0.96f; run(5, 20.0); assert(g_fl == 0);
+        g_th_headroom = 0.88f; run(5, 20.0); assert(g_fl == 0);
+        g_th_headroom = 0.80f; run(5, 20.0); assert(g_fl == 100);
+        g_th_headroom = __builtin_nanf(""); g_th_status = 3; run(5, 20.0); assert(g_fl == 0);
+        g_th_status = 2; run(5, 20.0); assert(g_fl == 100);
     } else {
         return 2;
     }
@@ -102,6 +119,14 @@ class FloorLatch(unittest.TestCase):
     @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
     def test_stepped_repeated_bursts(self):
         self._run('stepped_repeated_bursts')
+
+    @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
+    def test_host_light_scene_bypasses_hold(self):
+        self._run('host_light_scene_bypasses_hold')
+
+    @unittest.skipUnless(shutil.which('cc'), 'C compiler required')
+    def test_thermal_headroom_releases_floor(self):
+        self._run('thermal_headroom_releases_floor')
 
 
 if __name__ == '__main__':
