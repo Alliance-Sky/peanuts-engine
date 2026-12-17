@@ -148,6 +148,7 @@ object InGameBridge {
         "tag" to "Build Tag",
     )
 
+    val LSFG_TARGETS = listOf(0, 60, 90, 120)
     val LSFG_MULTS = listOf(2, 3, 4)
     val LSFG_FLOWS = listOf(25, 50, 75, 100)
     val STICK_MODE_VALUES = listOf("fixed", "floating", "hidden", "swipe")

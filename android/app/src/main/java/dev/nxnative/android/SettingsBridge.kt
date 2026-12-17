@@ -805,14 +805,16 @@ object SettingsBridge {
     fun suggestedSaveZipName(titleId: String, backupName: String): String = SaveZip.zipName(titleId, backupName)
 
     @JvmStatic
-    fun exportSaveZipBlocking(context: Context, backupPath: String, uri: Uri): String? = try {
-        val dir = File(backupPath)
-        context.contentResolver.openOutputStream(uri)?.use { SaveZip.write(dir, it) }
-            ?: return "Could not open destination .zip file."
-        context.contentResolver.openInputStream(uri)?.use { SaveZip.check(it, dir) }
-            ?: "Could not verify exported .zip file."
-    } catch (e: Exception) {
-        e.message ?: "Save export failed."
+    fun exportSaveZipBlocking(context: Context, backupPath: String, uri: Uri): String? {
+        return try {
+            val dir = File(backupPath)
+            context.contentResolver.openOutputStream(uri)?.use { SaveZip.write(dir, it) }
+                ?: return "Could not open destination .zip file."
+            context.contentResolver.openInputStream(uri)?.use { SaveZip.check(it, dir) }
+                ?: "Could not verify exported .zip file."
+        } catch (e: Exception) {
+            e.message ?: "Save export failed."
+        }
     }
 
     @JvmStatic
