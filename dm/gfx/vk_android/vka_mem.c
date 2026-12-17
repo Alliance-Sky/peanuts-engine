@@ -974,7 +974,7 @@ int vka_mem_release(uintptr_t lo, uintptr_t hi) {
 // A segment is unplaced only after the last fence reserved has completed (unplace), so one still in a cache that the generation has not caught yet is not freed under
 // a submission that uses it
 enum { NLC = 1024 };   // direct-mapped by 64 KiB block of the address: the level's ~8,000 draws read buffers in ~1,000 segments
-typedef struct { uint64_t gen; seg_t s[NLC]; } lcache;
+typedef struct { uint64_t gen; seg_t mru[4]; seg_t s[NLC]; } lcache;
 static __thread lcache *t_lc;
 // The recording thread's cache outside TLS: a __thread variable of a dlopen'ed library is reached through the dynamic TLS descriptor resolver at every access, and the
 // lookups run ~10 times a draw (profile p2: the lookup 8 % of the replay thread, the resolver in it). The first thread that records a submission (vka_mem_rec_thread) owns it
@@ -988,9 +988,18 @@ static const seg_t *lookup(uintptr_t a, seg_t *tmp) {   // the segment holding a
     lcache *c;
     if (__builtin_thread_pointer() == atomic_load_explicit(&g_rlc_tp, memory_order_relaxed)) c = &g_rlc;
     else { c = t_lc; if (!c) c = t_lc = calloc(1, sizeof *c); }
-    uint64_t gen = atomic_load_explicit(&g_sg_gen, memory_order_acquire);
-    seg_t *e = c ? &c->s[(a >> 16) & (NLC - 1)] : NULL;
-    if (e && c->gen == gen && a >= e->lo && a < e->hi) return e;
+    uint64_t gen = atomic_load_explicit(&g_sg_gen, memory_order_relaxed);
+    if (c && c->gen == gen) {
+        for (int k = 0; k < 4; k++) if (a >= c->mru[k].lo && a < c->mru[k].hi) {
+            if (k) { seg_t t = c->mru[k]; c->mru[k] = c->mru[0]; c->mru[0] = t; }
+            return &c->mru[0];
+        }
+        seg_t *e = &c->s[(a >> 16) & (NLC - 1)];
+        if (a >= e->lo && a < e->hi) {
+            c->mru[3] = c->mru[2]; c->mru[2] = c->mru[1]; c->mru[1] = c->mru[0]; c->mru[0] = *e;
+            return &c->mru[0];
+        }
+    }
     if (pthread_rwlock_tryrdlock(&g_rw)) {   // contended: a table edit holds it
         uint64_t t0 = mono_ns(); pthread_rwlock_rdlock(&g_rw);
         atomic_fetch_add_explicit(c == &g_rlc ? &g_lkw_rec_ns : &g_lkw_oth_ns, mono_ns() - t0, memory_order_relaxed);
@@ -1006,7 +1015,7 @@ static const seg_t *lookup(uintptr_t a, seg_t *tmp) {   // the segment holding a
             else { tmp->boff = plo - tmp->lo; if (tmp->bda) tmp->bda += tmp->boff; tmp->lo = (uintptr_t)plo; tmp->hi = (uintptr_t)phi; }
         }
         // PEANUTS end
-        if (c && r) { if (c->gen != gen) { memset(c->s, 0, sizeof c->s); c->gen = gen; } *e = *tmp; }   // PEANUTS: the answer (was g_sg[i])
+        if (c && r) { if (c->gen != gen) { memset(c->mru, 0, sizeof c->mru); memset(c->s, 0, sizeof c->s); c->gen = gen; } c->s[(a >> 16) & (NLC - 1)] = *tmp; c->mru[3] = c->mru[2]; c->mru[2] = c->mru[1]; c->mru[1] = c->mru[0]; c->mru[0] = *tmp; }   // PEANUTS: the answer (was g_sg[i])
     }
     pthread_rwlock_unlock(&g_rw);
     return r;
