@@ -104,3 +104,22 @@ When cherry-picking upstream commits, changes under `peanuts-docs/`, `android/RE
   - `PR #3134`: `vka_draw.c` (`ds_forget` Turnip overhead)
   - `PR #1590`: `vk_android.h`, `vka_present.c`, `peanuts_graph.c` (HUD ABI churn)
   - `29adaf55..e3757a34`: `dm/ -> engine/`, `android/ -> app/` restructure
+
+### Open Runtime PRs Picked (2026-12-17)
+
+| PR | Area | Touched Files | Status | Summary |
+|---|---|---|---|---|
+| `#3229` | Vulkan/Perf | `dm/gfx/vk_android/vka_draw.c` | **PICKED** | Cap 4096-slot diagnostic shader class-note table at 3072 to prevent long-session FPS drop |
+| `#2958` | Vulkan/Perf | `dm/gfx/vk_android/vka_draw.c` | **PICKED** | Cache absent `DM_VK_DISPATCH_SKIP*` env vars per generation instead of 2 `getenv()` calls/dispatch |
+| `#2978` | Vulkan/Mem | `dm/gfx/vk_android/vka_enc.c` | **PICKED** | Reserve exact attachment/vertex-buffer slots in command ring |
+| `#2954` | Host/Threads | `dm/host/hle_thread.c` | **PICKED** | Guard `now < last` in `yield_report()` against uint64 underflow |
+| `#3008` | Video/Movies | `dm/host/hle_movie.c` | **PICKED** | Pump late H.264 decoded pictures on output release |
+| `#3106` | Host/Display | `dm/host/hle_oe.c` | **PICKED** | Bind `GetDefaultDisplayResolutionChangeEvent` as `EventClearMode_AutoClear` |
+| `#3177` | Audio/Codec | `dm/host/hle_codec.c` | **PICKED** | Hook direct-call `HardwareOpusDecoder::Finalize` |
+| `#2845` | Audio/Timing | `dm/host/hle_audio.c` | **PICKED** | Implement `GetAudioOutPlayedSampleCount` from host queue |
+| `#3188` | Host/Offline | `dm/host/hle_misc.c` | **PICKED** | Allow offline shop service accessor `Initialize` to succeed |
+| `#3226` | Host/Saves | `dm/host/hle_fs.c` | **PICKED** | Report blocked save journal once while retries continue |
+| `#3325` | Input/Gyro | `dm/host/android/input_android.c`, `input_map.c/h` | **PICKED** | Keep phone gyroscope working after deep sleep |
+| `#2920` | Cheats | `GameActivity.java`, `ModCheats.java` | **PICKED** | Allow master-code-only cheat files to reach the game |
+| `#3134` | Vulkan/Qcom | `dm/gfx/vk_android/vka_draw.c` | **SKIPPED** | Resets push-descriptor cache every render pass (unneeded overhead on Turnip) |
+| `#2904` | Host/Sync | `dm/host/hle_thread.c` | **SKIPPED** | Unmerged multi-waiter `WaitSynchronization` change; wait for upstream merge |
