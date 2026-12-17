@@ -127,6 +127,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
 
     private volatile boolean packImporting = false;
     private volatile File importedPackDir;
+    private final Runnable buildWaitObserver = this::syncBuildWaitState;
 
     private final ActivityResultLauncher<String[]> pickPackZip = registerForActivityResult(
             new ActivityResultContracts.OpenDocument(),
@@ -245,6 +246,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
         super.onCreate(savedInstanceState);
 
         uiHandle = PeanutsUiHost.attach(this, this);
+        BuildPipeline.observe(buildWaitObserver);
         handleIncomingIntent(getIntent());
     }
 
@@ -263,8 +265,18 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
 
     @Override
     protected void onDestroy() {
+        BuildPipeline.unobserve(buildWaitObserver);
         super.onDestroy();
         io.shutdownNow();
+    }
+
+    private void syncBuildWaitState() {
+        String wait = BuildPipeline.waitReason();
+        if (building && wait != null && uiHandle != null) {
+            String msg = dev.peanuts.build.BuildQueue.waitText(wait);
+            if (msg == null || msg.isEmpty()) msg = "Waiting (" + wait + ")...";
+            uiHandle.setBuildProgress(true, false, false, lastPercent, lastStep, lastStepPercent, msg, msg, false);
+        }
     }
 
     // ---- LauncherActions ----
@@ -794,6 +806,10 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
     }
 
     private void startSetupAndBuild() {
+        if (packImporting) {
+            rejectRow("pack", "Wait for pack import to finish first.");
+            return;
+        }
         if (building || BuildPipeline.running() != 0) return;
         if (!hasAllFilesAccess()) {
             onAllowFilesAccess();
@@ -1452,7 +1468,10 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                 Pack p = Pack.read(cand);
                 if (!tidUpper.equalsIgnoreCase(p.titleId)) continue;
                 if (PackCheck.blocking(this, p, gameInput) != null) continue;
-                if (Pack.libraryProblem(cand, tidUpper) != null) continue;
+                String libProb = Pack.libraryProblem(cand, tidUpper);
+                boolean playableOlder = libProb != null
+                        && (Pack.playableLibrary(cand, tidUpper) != null || Pack.legacyLibrary(cand, tidUpper) != null);
+                if (libProb != null && !playableOlder) continue;
                 return cand;
             } catch (IOException ignored) {
                 // Not a readable/valid pack
@@ -1653,7 +1672,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                 if (baseInput != null && selectedBaseIsNupOrDump) {
                     BuildCheck.Result bc = BuildCheck.build(existing, baseInput);
                     if (!bc.ok()) { rejectRow("pack", bc.message != null ? bc.message : "Pack does not match your selected game build."); return; }
-                    readyNow = (libProb == null);
+                    readyNow = (libProb == null || playableOlder);
                 }
                 importedPackDir = source;
                 Folders.pickedPack(this, wantTitleId, source.getPath());
@@ -1707,7 +1726,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                     rejectRow("pack", bc.message != null ? bc.message : "Pack does not match your selected game build.");
                     return;
                 }
-                readyNow = (libProb == null);
+                readyNow = (libProb == null || playableOlder);
             }
 
             // 5. Atomic swap into target (keeps .replaced until rename succeeds)
@@ -1723,7 +1742,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
             String ver = staged.version != null && !staged.version.isEmpty() ? ("v" + staged.version) : "verified";
             final String packLabel = readyNow
                     ? "Pack imported (" + ver + ") • Ready to play (no rebuild needed)"
-                    : (libProb != null
+                    : (libProb != null && !playableOlder
                         ? "Pack imported (" + ver + ") • Older shader library (will update shaders)"
                         : "Pack imported (" + ver + ") • Shaders ready (skips shader build)");
 

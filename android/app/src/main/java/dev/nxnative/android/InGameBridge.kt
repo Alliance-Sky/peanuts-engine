@@ -183,7 +183,7 @@ object InGameBridge {
         val tid = actions.getTitleId()
         val prof = Profile.of(tid)
         val caps = Prefs.offeredCaps(context, tid).toList()
-        val curCap = if (Prefs.paced(tid)) Prefs.paceCap(context, tid) else Prefs.fpsCap(context, tid)
+        val curCap = if (Prefs.limited(tid)) Prefs.paceCap(context, tid) else Prefs.fpsCap(context, tid)
 
         val fgStatus = runCatching { Native.frameGenStatus() }.getOrDefault("")
         val lsfgReady = BuildConfig.NX_LSFG && Lsfg.find(context) != null
@@ -290,11 +290,19 @@ object InGameBridge {
 
     fun formatFpsCap(v: Int): String = Prefs.paceLabel(v)
 
+    fun shortFpsCapLabel(titleId: String, cap: Int): String =
+        if (Prefs.limited(titleId)) {
+            if (cap == FrameRateCaps.GAME_OWNED) "Auto" else if (cap <= 0) "60" else "$cap"
+        } else {
+            if (cap <= 0) "Auto" else "$cap"
+        }
+
     fun setFpsCapLive(context: Context, titleId: String, cap: Int) {
         Prefs.fpsCap(context, titleId, cap)
         runCatching {
             if (Prefs.limited(titleId)) {
-                Native.fpsLimitSet(cap)
+                val rate = if (cap == FrameRateCaps.GAME_OWNED) 0 else FrameRateCaps.limitRate(cap, Prefs.displayMaxHz(context))
+                Native.fpsLimitSet(rate)
             } else {
                 Native.fpsCapSet(cap)
             }

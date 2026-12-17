@@ -397,7 +397,7 @@ private fun PerfTabContent(
             ) {
                 snap.fpsCaps.forEach { cap ->
                     val selected = snap.fpsCapCurrent == cap
-                    val shortLabel = if (cap <= 0) "Auto" else "$cap"
+                    val shortLabel = InGameBridge.shortFpsCapLabel(snap.titleId, cap)
                     Surface(
                         modifier = Modifier
                             .weight(1f)
