@@ -450,11 +450,8 @@ object GraphicsBridge {
     fun selectDriver(context: Context, titleId: String, folderName: String?) {
         if (folderName == null) {
             GpuDriver.choice(context, titleId, GpuDriver.SYSTEM)
-            GpuDriver.select(context, null)
         } else {
-            val found = GpuDriver.installed(context).firstOrNull { it.dir.name == folderName }
             GpuDriver.choice(context, titleId, folderName)
-            GpuDriver.select(context, found)
         }
     }
 
