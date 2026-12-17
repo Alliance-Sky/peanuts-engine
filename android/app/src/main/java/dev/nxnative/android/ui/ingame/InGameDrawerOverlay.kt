@@ -759,6 +759,7 @@ private fun ControlsTabContent(
         Text("Left Stick", style = MaterialTheme.typography.labelMedium, color = tokens.colors.textSecondary)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             InGameBridge.STICK_MODE_VALUES.forEachIndexed { i, v ->
+                if (v == "swipe") return@forEachIndexed
                 FilterChip(
                     selected = snap.leftStickMode.equals(v, ignoreCase = true),
                     onClick = {
@@ -944,7 +945,7 @@ private fun ControlsTabContent(
                     subtitle = "Off uses physical Switch right-side A",
                     checked = pad.aByLabel,
                     onCheckedChange = {
-                        InGameBridge.updatePadLive(context, pad.deviceId, aByLabel = it)
+                        InGameBridge.updatePadLive(context, pad.deviceId, aByLabel = it, titleId = snap.titleId)
                         onChanged()
                     },
                 )
