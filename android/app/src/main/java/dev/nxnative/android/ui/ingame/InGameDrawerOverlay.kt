@@ -101,19 +101,21 @@ private enum class DrawerTab(val label: String) {
     GENERAL("General"),
 }
 
-private const val PREF_DRAWER = "peanuts_drawer"
+private const val PREF_DRAWER = "launcher"
 private const val KEY_PANEL_SIZE = "panel_size" // 0 = Small, 1 = Normal, 2 = Large
 
+@Suppress("DEPRECATION")
 private fun loadPanelSize(context: Context): Int =
-    context.getSharedPreferences(PREF_DRAWER, Context.MODE_PRIVATE)
+    context.getSharedPreferences(PREF_DRAWER, Context.MODE_MULTI_PROCESS)
         .getInt(KEY_PANEL_SIZE, 1)
         .coerceIn(0, 2)
 
+@Suppress("DEPRECATION")
 private fun savePanelSize(context: Context, size: Int) {
-    context.getSharedPreferences(PREF_DRAWER, Context.MODE_PRIVATE)
+    context.getSharedPreferences(PREF_DRAWER, Context.MODE_MULTI_PROCESS)
         .edit()
         .putInt(KEY_PANEL_SIZE, size.coerceIn(0, 2))
-        .apply()
+        .commit()
 }
 
 @OptIn(ExperimentalLayoutApi::class)
