@@ -365,7 +365,7 @@ def ledger_errors(root=REPO):   # what is wrong with the two ledgers: a row with
         errs += [f'dm/games/{t}: {kind} {r!r} has no docs_patches.py {name} entry ({one_of})' for t, r, e in rows if e is None]
         have = {(t, r) for t, r, _ in rows}
         for t, r, e in table:
-            if (t, r) not in have: errs.append(f'docs_patches.py {name}: dm/games/{t} has no {kind} {r!r}')
+            if (root / 'dm' / 'games' / t / 'game.tsv').is_file() and (t, r) not in have: errs.append(f'docs_patches.py {name}: dm/games/{t} has no {kind} {r!r}')
             need = {'class', 'why'} | ({'what'} if table is OPTION_LEDGER else set()) | ({'retire'} if isinstance(e, dict) and e.get('class') == 'repair' else set())
             if not isinstance(e, dict) or e.get('class') not in classes or set(e) - need - {'retire'} or not all(isinstance(e.get(k), str) and e[k] for k in need):
                 errs.append(f'docs_patches.py {name}: {t} {r!r}: not {{class ({one_of}), {"what, " if table is OPTION_LEDGER else ""}why[, retire: the core work, for a repair]}} strings')

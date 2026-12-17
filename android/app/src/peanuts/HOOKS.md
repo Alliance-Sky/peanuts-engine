@@ -1,3 +1,5 @@
+> **Upstream Reference (`peanuts-engine`):** Legacy View-UI rebrand notes kept for historical reference; `Ui.java`, `Updater.java`, and `BananaBackgroundView.java` have been removed in favor of the Jetpack Compose UI (`docs/STANDALONE_UI_GUIDE.md`).
+
 # Peanuts rebrand — hooks to apply
 
 None of these are applied. Each is a single line, to be added by hand (tag it `// PEANUTS` /
