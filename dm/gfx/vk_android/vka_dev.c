@@ -1253,6 +1253,12 @@ static int floor_auto(int top, uint64_t f) {
     double p90 = v[n * 9 / 10] / 1e6, per = vka_floor_period_ns() / 1e6;
     int was = cur;
     g_p90_sum += p90; g_p90_n++;
+    if (vka_thermal_status() >= 3) {   // PEANUTS: SEVERE/CRITICAL thermal status: release GPU clock floor instead of fighting the thermal governor
+        cur = 0;
+        if (cur != was) { changed_f = f; if (VKA_ENV("DM_VK_GPU_FLOOR_LOG", 0)) VLOG("GPU clock floor %d -> 0 %%: frame %llu, thermal severe", was, (unsigned long long)f); }
+        g_floor_frames[0]++;
+        return 0;
+    }
     // KGSL host DCVS accepts only 0 (governor) and 1 (highest); stepping by 25 keeps the GPU at highest through 75/50/25,   // PEANUTS: #506
     // and jumping straight to max clock is expensive, so only boost within 1 ms of the period by default.
     int host_bin = !V.perf_hint && g_kg_host;
