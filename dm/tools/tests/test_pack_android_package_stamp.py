@@ -27,7 +27,10 @@ class PackageStamp(unittest.TestCase):
         write(self.pkg / 'pkg' / 'a.bin', b'shader a'); write(self.pkg / 'shader_map.tsv', b'a\n')
         old = time.time() - 100
         for p in self.pkg.rglob('*'): os.utime(p, (old, old))
-        write(self.lib / pack_android.VK_LIB, b'library')
+        lib = self.lib / pack_android.VK_LIB
+        write(lib, b'library')
+        mid = time.time() - 50
+        os.utime(lib, (mid, mid))
 
     def tearDown(self): self.d.cleanup()
 
