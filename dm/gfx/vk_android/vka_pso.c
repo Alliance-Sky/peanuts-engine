@@ -2697,7 +2697,7 @@ static VkPipeline cs_obtain(vka_shader *cs, const vka_layout *lay, int prewarm, 
     pthread_mutex_lock(&g_mu);
     g = km_get(&g_cs, &k, h);
     if (g) {
-        if (!prewarm && g->swh) sw_used(g);
+        if (!prewarm && g->swh) sw_used(g);   // PEANUTS: Smoother next start: a pipeline made ahead from the list, used
         if (g->busy && (prewarm || async)) {
             pthread_mutex_unlock(&g_mu);
             if (async) atomic_fetch_add_explicit(&g_as_skips, 1, memory_order_relaxed);
