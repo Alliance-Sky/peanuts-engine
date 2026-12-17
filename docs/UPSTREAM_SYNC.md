@@ -8,13 +8,13 @@ Tracks the exact commits and watermarks reviewed and cherry-picked from upstream
 - **Upstream Repo**: `https://github.com/igawa6/peanuts-native.git`
 - **Last Synced / Reviewed Date**: `2026-12-17`
 - **`upstream/main` Watermark**: `b208b0cc` (`2026-12-16`, `v0.2.2.1-1` — selectively audited; kept `0.2.1` Vulkan/DCVS baseline)
-- **`upstream/dev` Watermark**: `5acca05bd8` (`2026-12-14`)
+- **`upstream/dev` Watermark**: `e3757a34` (`2026-12-17` — skipped `dm/ -> engine/` repo restructure and legacy View UI commits)
 
 ## How to Check for New Upstream Commits Next Time
 ```bash
 git fetch upstream main dev
 git log b208b0cc..upstream/main --oneline
-git log 5acca05bd8..upstream/dev --oneline
+git log e3757a34..upstream/dev --oneline
 ```
 
 ## Curated Upstream Commits (Synced / Reviewed)
@@ -47,6 +47,12 @@ git log 5acca05bd8..upstream/dev --oneline
 | `ec43119c` | `main` | 2026-12-11 | Host/FS | **PICKED (2026-12-17)** | Held save mount refuses duplicate mount until `Unmount` (`hle_fs`) |
 | `b35bfff5` | `main` | 2026-12-15 | Build/Packer | **PICKED (2026-12-17)** | Pass phone `nvn_shdump` folder to `shader_split` (`DM_NVN_SHDUMP_DIR`) |
 | `86411684` | `main` | 2026-12-15 | Display/LSFG | **PICKED (ported 2026-12-17)** | Request generated refresh rate while LSFG frame generation is active |
+| `fb24e7da` | `main` | 2026-12-11 | Host/Audio | **PICKED (2026-12-17)** | Clear event signal of held audio renderer update (fixes Xenoblade 2 lock stalls) |
+| `133ccfae` | `main` | 2026-12-11 | NVN | **PICKED (2026-12-17)** | Preserve live NVN command tails across disjoint guest grants |
+| `dfa15b40` | `dev` | 2026-12-16 | Build/Prepare | **PICKED (2026-12-17)** | Drop unfinished build jobs left by another app's `Android/data` folder |
+| `PR #3326` | `dev` | 2026-12-16 | NVN | **PICKED (2026-12-17)** | Relocate copied command-list inline snapshot pointers (`cap_rec_moved`) |
+| `PR #2975` | `dev` | 2026-12-17 | Host/Thread | **PICKED (2026-12-17)** | O(1) `wait_unlink` under scheduler lock and defer `SignalToAddress` waiter count |
+| `PR #2967` | `dev` | 2026-12-17 | Vulkan/Present | **PICKED (2026-12-17)** | Preserve Vulkan present slot and readback after failed fence wait |
 
 | `acf753de` | `main` | 2026-12-12 | Touch | **CONFLICT (android/app/src/jvmtest/java/dev/peanuts/touch/ControlsDocJvmTest.java, android/app/src/jvmtest/java/dev/peanuts/touch/EditorModelJvmTest.java, android/app/src/jvmtest/java/dev/peanuts/touch/PncJvmTest.java) (2026-12-15)** | Each button its own opacity and color |
 | `a289b8be` | `main` | 2026-12-12 | Touch | **CONFLICT (android/app/src/main/java/dev/nxnative/android/TouchColors.java, android/app/src/main/java/dev/nxnative/android/TouchPage.java, android/app/src/main/java/dev/peanuts/touch/ControlsDoc.java) (2026-12-15)** | .pnc keeps newer fields and adapts across screen sizes |
@@ -72,6 +78,9 @@ git log 5acca05bd8..upstream/dev --oneline
 | `fce364ed` | `main` | 2026-12-15 | `test_uepak_zstd.py` requires unported `uepak.zstd_mod()` Zstd block reader |
 | `1c2588bd` | `main` | 2026-12-16 | Touches stripped legacy `ControllersActivity.java` (replaced by Compose `ControlsSettingsScreens.kt`) |
 | `b208b0cc`, `e89029eb`, `e6d83b13`, `7ee9f0c9`, `296c6813`, `83e48a87`, `a7d0b1a1`, `b1413d7c`, `6d6b8445`, `5bbb326c` | `main` | 2026-12-15..16 | Upstream 0.2.2 / 0.2.2.1 release badges, catalogs, credits, and Thor README/FAQ |
+| `29adaf55..e3757a34` | `dev` | 2026-12-16..17 | Upstream `dm/ -> engine/` / `android/ -> app/` repo restructure and `repo_move.py` churn |
+| `PR #3305`, `PR #3356` | `dev` | 2026-12-16..17 | Fixes for `9909a8f0` (`vka_spanix.h`) draw-path regression (not needed since `9909a8f0` was skipped) |
+| `PR #3134`, `PR #1590` | `dev` | 2026-12-17 | Global per-pass push-descriptor reset (Turnip overhead) and HUD partial-row ABI churn |
 
 ## Notes on Stripped Paths
 When cherry-picking upstream commits, changes under `peanuts-docs/`, `android/README.md`, and legacy View-based settings/UI classes (`dev/peanuts/settings/`, `LibraryScanner.java`) are intentionally omitted to keep `peanuts-engine` debloated and Compose-only.
