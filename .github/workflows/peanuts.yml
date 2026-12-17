@@ -1,4 +1,4 @@
-# Linux & Android CI checks: Python tests under peanuts/tests and C importer tests under dm/peanuts/import.
+# Linux & Android CI checks: Python/JVM tests under peanuts/tests, targeted dm/tools tests, panel C test, and C importer tests.
 name: peanuts
 
 on:
@@ -27,6 +27,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.14'
@@ -43,6 +48,12 @@ jobs:
             echo "::endgroup::"
           done
           exit $fail
+      - name: Targeted packer and shader-split tests (dm/tools/tests)
+        run: python -m unittest -v dm/tools/tests/test_split_path_list.py dm/tools/tests/test_pack_android_package_stamp.py
+      - name: Panel refresh-rate voting test (t_android_panel.c)
+        run: |
+          cc -std=c11 -Wall -Wextra -Idm/gfx/vk_android -Idm/host dm/host/tests/t_android_panel.c -lm -o "$RUNNER_TEMP/t_android_panel"
+          "$RUNNER_TEMP/t_android_panel"
       - name: Importer tests (dm/peanuts/import, no game data)
         run: |
           cmake -S dm/peanuts/import -B "$RUNNER_TEMP/nximport" -DCMAKE_BUILD_TYPE=Release
