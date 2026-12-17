@@ -9,7 +9,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'gfx/tools'))
 _had = os.environ.get('DM_GAME')
-os.environ['DM_GAME'] = '01007BB017812000'  # shader_split requires an existing profile at import
+os.environ['DM_GAME'] = '0100092021C80000'  # shader_split requires an existing profile at import
 import shader_split as split
 if _had is None: del os.environ['DM_GAME']
 else: os.environ['DM_GAME'] = _had

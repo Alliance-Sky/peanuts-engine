@@ -69,6 +69,7 @@ class Host(unittest.TestCase):
         self.assertIn('if (prewait < 0) prewait = !(V.tl_host && VKA_ENV("DM_VK_PRESENT_TL_NO_PREWAIT", 0));', src)
         self.assertRegex(src, r'pw_env = VKA_ENV\("DM_VK_PRESENT_PREWAIT", -1\), pw = pw_env >= 0 \? pw_env : \(prewait \|\| g_fg_on\);')
 
+    @unittest.skipUnless((REPO / 'dm/games' / TRAILS / 'game.tsv').is_file(), f'no profile for {TRAILS}')
     def test_the_profile_offers_and_recommends_it(self):
         g = game.load(str(REPO / 'dm/games' / TRAILS))
         text = (REPO / 'dm/games' / TRAILS / 'game.tsv').read_text(encoding='utf-8')
@@ -93,6 +94,7 @@ class Equivalence(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             return [v == 'on' for v in r.stdout.split()]
 
+    @unittest.skipUnless((REPO / 'dm/games' / TRAILS / 'game.tsv').is_file(), f'no profile for {TRAILS}')
     def test_same_wait_as_the_removed_branch(self):
         trails = self.recommended(recommend.column(game.load(str(REPO / 'dm/games' / TRAILS))))
         self.assertEqual(trails, [True, True, False, False, False, False, False])

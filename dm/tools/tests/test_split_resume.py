@@ -16,7 +16,7 @@ from unittest import mock
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / 'dm/gfx/tools'))
-_had = os.environ.get('DM_GAME'); os.environ['DM_GAME'] = '01007BB017812000'   # shader_split loads a profile at import; other tests expect no default game
+_had = os.environ.get('DM_GAME'); os.environ['DM_GAME'] = '0100092021C80000'   # shader_split loads a profile at import; other tests expect no default game
 import shader_split as ss
 if _had is None: del os.environ['DM_GAME']
 else: os.environ['DM_GAME'] = _had
@@ -163,7 +163,7 @@ class Resume(unittest.TestCase):
         self.assertIsNone(c.d)
 
     def test_process_pool(self):   # J > 1: results come from worker processes; kept batches are not submitted again
-        self.enterContext(mock.patch.dict(os.environ, DM_GAME='01007BB017812000'))   # the workers import shader_split, which loads the profile
+        self.enterContext(mock.patch.dict(os.environ, DM_GAME='0100092021C80000'))   # the workers import shader_split, which loads the profile
         rom = self.tmp / 'rom'; rom.mkdir()
         jobs = [(str(rom / f'f{i}.bin'), f'f{i}.bin') for i in range(40)]
         for p, _ in jobs: Path(p).write_bytes(b'no shaders')
@@ -182,7 +182,7 @@ class Resume(unittest.TestCase):
         rom = self.tmp / 'RomFS'; (rom / 'sub').mkdir(parents=True)
         for i in range(40): (rom / f'sub/f{i}.bin').write_bytes(b'no shaders %d' % i)
         main = self.tmp / 'main'; main.write_bytes(b'NSO0' + bytes(0xfc))   # an NSO header of three empty segments
-        env = dict(os.environ, DM_GAME='01007BB017812000', J='1', DM_SPLIT_RESUME=self.d)
+        env = dict(os.environ, DM_GAME='0100092021C80000', J='1', DM_SPLIT_RESUME=self.d)
         def split(tag):
             out = [self.tmp / tag / n for n in ('pkg', 'map.tsv', 'facts.tsv', 'pairs.tsv', 'pso.tsv')]; (self.tmp / tag).mkdir()
             r = subprocess.run([sys.executable, REPO / 'dm/gfx/tools/shader_split.py', rom, main, *out], capture_output=True, text=True, env=env)

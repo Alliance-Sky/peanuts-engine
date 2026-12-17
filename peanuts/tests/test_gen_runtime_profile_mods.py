@@ -1,5 +1,5 @@
 """dm/peanuts/profile/gen_runtime_profile.py's profile-modules addition (DESIGN-MODS.md "Code injection"): a modded variant build's own module list
-baked into profile.bin instead of game.tsv's, same fixed-size schema. Uses a real profile (Pokemon Brilliant Diamond, 0100000011D90000 - the task's
+baked into profile.bin instead of game.tsv's, same fixed-size schema. Uses a real profile (Pokemon Brilliant Diamond, 0100092021C80000 - the task's
 own target title) so this exercises the actual encoder, not a mock."""
 from pathlib import Path
 import sys
@@ -11,7 +11,7 @@ sys.path.insert(0, str(REPO / 'dm/peanuts/profile'))
 import gen_runtime_profile as g   # noqa: E402
 import game as gamepy   # noqa: E402
 
-TITLE_ID = '0100000011D90000'
+TITLE_ID = '0100092021C80000'
 
 
 @unittest.skipUnless((REPO / 'dm/games' / TITLE_ID / 'game.tsv').is_file(), 'no profile for ' + TITLE_ID)

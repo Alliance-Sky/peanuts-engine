@@ -14,7 +14,7 @@ from unittest import mock
 REPO = Path(__file__).resolve().parents[3]
 TOOLS = REPO / 'dm/gfx/tools'
 sys.path.insert(0, str(TOOLS)); sys.path.insert(0, str(REPO / 'dm/tools'))
-GAME_ID = '01005270232F2000'   # OCTOPATH TRAVELER 0: a profile with a shader_map.tsv
+GAME_ID = '0100092021C80000'   # OCTOPATH TRAVELER 0: a profile with a shader_map.tsv
 
 # a stand-in worker: answers every request with the raw length of b'z' (uepak.OodleHost's protocol)
 FAKE = ("import struct, sys\n"

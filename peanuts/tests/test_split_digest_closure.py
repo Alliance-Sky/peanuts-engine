@@ -49,15 +49,15 @@ class SplitDigest(unittest.TestCase):
 
     def test_digest_sources_is_the_closure(self):
         # the real digest_sources(), for a real profile: the closure (in the folders) plus that profile's game.tsv and Python
-        code = ('import os, sys, json; sys.argv = ["shader_split.py"]; os.environ["DM_GAME"] = "0100000000010000"; '
+        code = ('import os, sys, json; sys.argv = ["shader_split.py"]; os.environ["DM_GAME"] = "0100092021C80000"; '
                 f'sys.path.insert(0, {str(REPO / "dm/gfx/tools")!r}); import shader_split as ss; '
                 'print(json.dumps([os.path.realpath(p) for p in ss.digest_sources()]))')
-        r = subprocess.run([sys.executable, '-c', code], cwd=REPO, capture_output=True, text=True, env=dict(os.environ, DM_GAME='0100000000010000'))
+        r = subprocess.run([sys.executable, '-c', code], cwd=REPO, capture_output=True, text=True, env=dict(os.environ, DM_GAME='0100092021C80000'))
         if r.returncode: self.skipTest(f'shader_split.py does not import here: {r.stderr.strip()[-200:]}')
         import json
         got = {str(Path(p).relative_to(REPO)) for p in json.loads(r.stdout.strip().splitlines()[-1])}
         want = {str(f.relative_to(REPO)) for f in closure(self.START) if f.parent in FOLDERS}
-        prof = REPO / 'dm/games/0100000000010000'
+        prof = REPO / 'dm/games/0100092021C80000'
         want |= {str(f.relative_to(REPO)) for f in prof.iterdir() if f.name == 'game.tsv' or f.suffix == '.py'}
         self.assertEqual(got, want)
         names = {Path(x).name for x in got}

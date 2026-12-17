@@ -31,7 +31,7 @@ class SplitSide(unittest.TestCase):
         done = Path(self.tmp.name) / 'rewrite-beside.done'
         done.write_text('1\n')
         for k in ENV: os.environ.pop(k, None)
-        os.environ.update(PN_REWRITE_BESIDE_DONE=str(done), DM_UE_HOST='host', DM_UE_HOST_LIB='lib', DM_UE_MODULES='mods', DM_SPLIT_DECODER_OFF='1', DM_GAME='010035F022078000')   # the phone's game decoder, no ooz
+        os.environ.update(PN_REWRITE_BESIDE_DONE=str(done), DM_UE_HOST='host', DM_UE_HOST_LIB='lib', DM_UE_MODULES='mods', DM_SPLIT_DECODER_OFF='1', DM_GAME='0100092021C80000')   # the phone's game decoder, no ooz
         sys.path.insert(0, str(TOOLS))
         import shader_split
         out = []

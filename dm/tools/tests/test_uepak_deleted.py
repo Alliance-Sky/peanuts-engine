@@ -11,7 +11,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / 'dm/gfx/tools'))
 import uepak
-_had = os.environ.get('DM_GAME'); os.environ['DM_GAME'] = '01007BB017812000'   # shader_split loads a profile at import (any profile; the paks here are synthetic); other tests expect no default game
+_had = os.environ.get('DM_GAME'); os.environ['DM_GAME'] = '0100092021C80000'   # shader_split loads a profile at import (any profile; the paks here are synthetic); other tests expect no default game
 import shader_split as ss
 if _had is None: del os.environ['DM_GAME']
 else: os.environ['DM_GAME'] = _had
