@@ -592,7 +592,8 @@ static void *tls_main(void *arg) {
 static void tl_host_init(void) {
     const char *e = getenv("DM_VK_TL_HOST"); double ms = 0;
     int probed = !(e && *e), waits = probed ? tl_zero_query_waits(&ms) : 0;
-    V.tl_host = probed ? waits : atoi(e) != 0;
+    int mali_host = V.driver_id == VK_DRIVER_ID_ARM_PROPRIETARY;
+    V.tl_host = probed ? (waits || mali_host) : atoi(e) != 0;
     pthread_t th;
     if (V.tl_host && pthread_create(&th, NULL, tls_main, NULL)) { VRED("cannot start the timeline signal thread: the GPU signals the timelines"); V.tl_host = 0; }
     else if (V.tl_host) pthread_detach(th);
@@ -895,7 +896,8 @@ int vka_gate_drain(uint64_t timeout_ns) {
 static _Atomic int g_hung;
 int vka_hung(void) { return atomic_load_explicit(&g_hung, memory_order_acquire); }
 uint64_t vka_hang_ns(void) {
-    double s = VKA_ENVF("DM_VK_HANG_S", 6.0); if (!(s > 0.5)) s = 6.0;
+    double def = V.driver_id == VK_DRIVER_ID_ARM_PROPRIETARY ? 10.0 : 6.0;
+    double s = VKA_ENVF("DM_VK_HANG_S", def); if (!(s > 0.5)) s = def;
     return (uint64_t)(s * 1e9);
 }
 // A call that returned VK_ERROR_DEVICE_LOST (a submission, a present, a bind batch): the GPU hang is declared at once, so nothing more goes to the driver. The completion

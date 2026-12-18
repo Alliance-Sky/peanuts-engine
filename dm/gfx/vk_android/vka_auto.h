@@ -41,7 +41,7 @@ typedef struct { const char *key, *why; char val[8]; } vka_auto_rule;   // why: 
 
 // The rules that hold for in, in a fixed order; returns how many (at most max)
 static inline int vka_auto_rules(const vka_auto_in *in, vka_auto_rule *o, int max) {
-    int n = 0, q = in->driver_id == VKA_DRV_QCOM, t = in->driver_id == VKA_DRV_TURNIP, m = in->driver_id == VKA_DRV_ARM || in->driver_id == VKA_DRV_PANVK;
+    int n = 0, q = in->driver_id == VKA_DRV_QCOM, t = in->driver_id == VKA_DRV_TURNIP, a = in->driver_id == VKA_DRV_ARM, m = a || in->driver_id == VKA_DRV_PANVK;
 #define VKA_AUTO_ADD(c, k, v, w) do { if ((c) && n < max) { o[n].key = (k); o[n].why = (w); snprintf(o[n].val, sizeof o[n].val, "%d", (int)(v)); n++; } } while (0)
     VKA_AUTO_ADD(q && in->mesh_ext, "DM_VK_MESH", 0, "mesh draws through compute");                          // vka_dev.c mesh_qcom
     VKA_AUTO_ADD(in->qcom_old && in->vin_dyn_ext, "DM_VK_VIN_DYN", 0, "driver version before 512.800");     // vka_dev.c
@@ -65,7 +65,10 @@ static inline int vka_auto_rules(const vka_auto_in *in, vka_auto_rule *o, int ma
     VKA_AUTO_ADD(q, "DM_VK_SUBGROUP_PIN", 0, NULL);                                                          // vka_shader.c sg_plan (PEANUTS)
     VKA_AUTO_ADD(q && !in->memu && in->prof_prepass_cut, "DM_VK_MESH_PREPASS_SKIP", 1, "the profile's mesh_prepass_cut, mesh shaders on");   // vka_draw.c mesh_cut
     VKA_AUTO_ADD(in->qcom_old && in->prof_push_desc_off, "DM_VK_PUSH_DESC", 0, "driver version before 512.800, the profile's push_desc_qcom_old off");   // vka_pso.c layout_slow; PEANUTS
+    VKA_AUTO_ADD(m, "DM_VK_CHUNK", 2000, "TBDR avoids frequent tiler kicks");        // vka_exec.c
     VKA_AUTO_ADD(m, "DM_VK_CHUNK_PASS", 0, "TBDR avoids mid-pass tile store/load");   // vka_exec.c chunk_check
+    VKA_AUTO_ADD(a, "DM_VK_HANG_S", 10, "Mali shader compile headroom");              // vka_dev.c vka_hang_ns
+    VKA_AUTO_ADD(a, "DM_VK_TL_HOST", 1, "host-signalled timelines on Mali");          // vka_dev.c tl_host_init
 #undef VKA_AUTO_ADD
     return n;
 }
