@@ -1128,8 +1128,8 @@ static void *opt_main(void *a) {
         { static _Atomic int th_hold;
           for (;;) {
               int ts = vka_thermal_status(); float hr = vka_thermal_headroom();
-              if (ts >= 3 || hr >= 0.85f) atomic_store_explicit(&th_hold, 1, memory_order_relaxed);
-              else if (atomic_load_explicit(&th_hold, memory_order_relaxed) && ts < 3 && !(hr >= 0.80f)) atomic_store_explicit(&th_hold, 0, memory_order_relaxed);
+              if (ts >= 2 || hr >= 0.75f) atomic_store_explicit(&th_hold, 1, memory_order_relaxed);
+              else if (atomic_load_explicit(&th_hold, memory_order_relaxed) && ts < 2 && !(hr >= 0.70f)) atomic_store_explicit(&th_hold, 0, memory_order_relaxed);
               if (!atomic_load_explicit(&th_hold, memory_order_relaxed)) break;
               usleep(1000000); pause_point(); as_wait_idle(0);
           } }   // PEANUTS: hold speculative GPL optimization at high thermals/headroom (linked pipeline draws meanwhile)
