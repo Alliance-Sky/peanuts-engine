@@ -118,12 +118,19 @@ public final class ProfileOverrideJvmTest {
             check(foundBinB != null && foundBinB.isFile(), "findProfileBin B");
             check(ProfileOverride.findProfileBin(idA) == null, "findProfileBin A absent");
 
-            // 4. listSaved reflects both profiles as active
+            // 4. listSaved reflects both profiles, with B marked as the current Setup target (active)
             List<ProfileOverride.SavedProfile> saved = ProfileOverride.listSaved(filesDir);
             check(saved.size() == 2, "listSaved has 2 profiles");
             for (ProfileOverride.SavedProfile sp : saved) {
-                check(sp.active, "saved profile active: " + sp.titleId);
-                if (idB.equals(sp.titleId)) check(sp.hasCompiledBin, "B hasCompiledBin");
+                if (idB.equals(sp.titleId)) {
+                    check(sp.active, "B is marked active Setup target in listSaved");
+                    check(sp.hasCompiledBin, "B hasCompiledBin");
+                } else if (idA.equals(sp.titleId)) {
+                    check(!sp.active, "A is not Setup target in listSaved");
+                    check(!sp.hasCompiledBin, "A has no compiled bin");
+                } else {
+                    throw new AssertionError("unexpected saved profile: " + sp.titleId);
+                }
             }
 
             // 5. mergeTable merges both A and B (Setup target B first) while keeping unrelated APK rows

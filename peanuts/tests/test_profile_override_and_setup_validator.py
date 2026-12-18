@@ -33,13 +33,20 @@ class SourceInvariants(unittest.TestCase):
 class JvmTests(unittest.TestCase):
     def test_profile_override_jvm(self):
         with tempfile.TemporaryDirectory(prefix='profile_override_') as t:
+            tmp = Path(t)
+            stub = tmp / 'BuildConfig.java'
+            stub.write_text(BUILD_CONFIG_STUB, encoding='utf-8')
+            out = tmp / 'classes'
+            out.mkdir()
             subprocess.run([
-                'javac', '-encoding', 'UTF-8', '-Xlint:all,-try', '-Werror', '-d', t,
+                'javac', '-encoding', 'UTF-8', '-Xlint:all,-try', '-Werror', '-d', str(out),
                 str(MAIN_JAVA / 'ProfileOverride.java'),
+                str(MAIN_JAVA / 'Profile.java'),
+                str(stub),
                 str(JVM_TEST / 'ProfileOverrideJvmTest.java'),
             ], check=True)
             r = subprocess.run(
-                ['java', '-cp', t, 'dev.nxnative.android.ProfileOverrideJvmTest'],
+                ['java', '-cp', str(out), 'dev.nxnative.android.ProfileOverrideJvmTest'],
                 capture_output=True, text=True,
             )
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
