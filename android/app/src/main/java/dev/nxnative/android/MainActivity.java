@@ -115,13 +115,17 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
             new ActivityResultContracts.OpenDocument(),
             uri -> {
                 if (uri == null) return;
-                String err = Lsfg.install(this, uri);
-                android.widget.Toast.makeText(
-                        this,
-                        err == null ? "Lossless.dll installed" : ("Lossless.dll error: " + err),
-                        android.widget.Toast.LENGTH_LONG
-                ).show();
-                if (uiHandle != null) uiHandle.requestRefresh();
+                io.execute(() -> {
+                    String err = Lsfg.install(this, uri);
+                    runOnUiThread(() -> {
+                        android.widget.Toast.makeText(
+                                this,
+                                err == null ? "Lossless.dll installed" : ("Lossless.dll error: " + err),
+                                android.widget.Toast.LENGTH_LONG
+                        ).show();
+                        if (uiHandle != null) uiHandle.requestRefresh();
+                    });
+                });
             }
     );
 
@@ -1690,17 +1694,33 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                     rejectRow("pack", "Could not prepare pack storage directory.");
                     return;
                 }
-                tmpZip = new File(getCacheDir(), "pack-import-" + System.currentTimeMillis() + ".zip");
-                try (java.io.InputStream in = getContentResolver().openInputStream(uri);
-                     java.io.FileOutputStream out = new java.io.FileOutputStream(tmpZip)) {
+                try (java.io.InputStream in = getContentResolver().openInputStream(uri)) {
                     if (in == null) {
                         rejectRow("pack", "Could not open the selected pack .zip file.");
                         return;
                     }
-                    byte[] buf = new byte[1 << 16];
-                    int n;
-                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                    out.getFD().sync();
+                    byte[] hdr = new byte[4];
+                    int got = 0;
+                    while (got < 4) {
+                        int r = in.read(hdr, got, 4 - got);
+                        if (r < 0) break;
+                        got += r;
+                    }
+                    boolean isZip = got == 4 && hdr[0] == 'P' && hdr[1] == 'K'
+                            && (hdr[2] == 3 || hdr[2] == 5 || hdr[2] == 7)
+                            && (hdr[3] == 4 || hdr[3] == 6 || hdr[3] == 8);
+                    if (!isZip) {
+                        rejectRow("pack", "Selected file is not a valid .zip pack archive.");
+                        return;
+                    }
+                    tmpZip = new File(getCacheDir(), "pack-import-" + System.currentTimeMillis() + ".zip");
+                    try (java.io.FileOutputStream out = new java.io.FileOutputStream(tmpZip)) {
+                        out.write(hdr, 0, 4);
+                        byte[] buf = new byte[1 << 16];
+                        int n;
+                        while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                        out.getFD().sync();
+                    }
                 }
                 importPackSource(tmpZip, target);
             } catch (Exception e) {

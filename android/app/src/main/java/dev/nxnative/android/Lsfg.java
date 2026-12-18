@@ -48,15 +48,41 @@ final class Lsfg {
         try (InputStream in = new FileInputStream(f)) { return in.read() == 'M' && in.read() == 'Z'; } catch (IOException | SecurityException e) { return false; }
     }
 
-    private static void copy(InputStream in, File to) throws IOException {
+    private static final long MAX_DLL_BYTES = 64L * 1024L * 1024L;
+
+    private static File stageToPart(InputStream in, File to) throws IOException {
         File dir = to.getParentFile();
         if (dir != null && !dir.isDirectory() && !dir.mkdirs()) throw new IOException("cannot create " + dir);
         File tmp = new File(to.getPath() + ".part");
+        long total = 0;
         try (OutputStream out = new FileOutputStream(tmp)) {
             byte[] b = new byte[1 << 16]; int n;
-            while ((n = in.read(b)) > 0) out.write(b, 0, n);
+            while ((n = in.read(b)) > 0) {
+                total += n;
+                if (total > MAX_DLL_BYTES) throw new IOException("file exceeds 64 MB limit");
+                out.write(b, 0, n);
+            }
+        } catch (IOException e) {
+            tmp.delete();
+            throw e;
         }
-        if (!tmp.renameTo(to)) throw new IOException("cannot replace " + to);
+        return tmp;
+    }
+
+    private static void replaceFromPart(File tmp, File to) throws IOException {
+        try {
+            if (!tmp.renameTo(to)) {
+                if (to.exists()) to.delete();
+                if (!tmp.renameTo(to)) throw new IOException("cannot replace " + to);
+            }
+        } finally {
+            if (tmp.exists()) tmp.delete();
+        }
+    }
+
+    private static void copy(InputStream in, File to) throws IOException {
+        File tmp = stageToPart(in, to);
+        replaceFromPart(tmp, to);
     }
 
     /** The DLL to use: the first known place that has one (copied into private files when the copy differs from it), else an earlier copy. Null = none. */
@@ -84,13 +110,21 @@ final class Lsfg {
         return null;
     }
 
-    /** The manual pick (the fallback when it is in none of the known places): copied into private files. Null = done, else the error. */
+    /** The manual pick (the fallback when it is in none of the known places): staged & verified before replacing private copy. Null = done, else the error. */
     static String install(Context c, Uri uri) {
+        File dst = privateCopy(c);
+        File tmp = null;
         try (InputStream in = c.getContentResolver().openInputStream(uri)) {
             if (in == null) return "cannot open " + uri;
-            copy(in, privateCopy(c));
-        } catch (IOException | SecurityException e) { return e.getMessage(); }
-        if (!looksLikeDll(privateCopy(c))) { privateCopy(c).delete(); return "that file is not a Windows DLL"; }
+            tmp = stageToPart(in, dst);
+            if (!looksLikeDll(tmp)) return "that file is not a Windows DLL";
+            replaceFromPart(tmp, dst);
+            tmp = null;
+        } catch (IOException | SecurityException e) {
+            return e.getMessage() != null ? e.getMessage() : "could not install Lossless.dll";
+        } finally {
+            if (tmp != null && tmp.exists()) tmp.delete();
+        }
         note = "Lossless.dll: picked by hand";
         return null;
     }
