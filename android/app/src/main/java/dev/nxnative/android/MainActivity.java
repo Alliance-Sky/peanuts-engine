@@ -471,6 +471,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                         uiHandle.clearGameSelections();
                         uiHandle.setBuildProgress(false, false, 0, "Setup target set to APK default (imported profiles stay active).", false);
                         uiHandle.requestRefresh();
+                        uiHandle.openSetup();
                     }
                     android.widget.Toast.makeText(this, "Setup target: APK default", android.widget.Toast.LENGTH_SHORT).show();
                 });
@@ -500,6 +501,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                         uiHandle.clearGameSelections();
                         uiHandle.setBuildProgress(false, false, 0, msg, false);
                         uiHandle.requestRefresh();
+                        uiHandle.openSetup();
                     }
                     android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show();
                 });
@@ -578,6 +580,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                         uiHandle.clearGameSelections();
                         uiHandle.setBuildProgress(false, false, 0, status, false);
                         uiHandle.requestRefresh();
+                        uiHandle.openSetup();
                     }
                     android.widget.Toast.makeText(this, status, android.widget.Toast.LENGTH_LONG).show();
                 });

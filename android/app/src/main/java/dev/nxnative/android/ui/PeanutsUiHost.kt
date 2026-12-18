@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 sealed interface HostUiEvent {
     data object Refresh : HostUiEvent
     data object ClearSelections : HostUiEvent
+    data object OpenSetup : HostUiEvent
     data class AllFilesAccess(val granted: Boolean) : HostUiEvent
     data class Verifying(val verifying: Boolean, val label: String) : HostUiEvent
     data class RowError(val row: String, val error: String) : HostUiEvent
@@ -52,6 +53,10 @@ class PeanutsUiHandle internal constructor(
 
     fun clearGameSelections() {
         events.tryEmit(HostUiEvent.ClearSelections)
+    }
+
+    fun openSetup() {
+        events.tryEmit(HostUiEvent.OpenSetup)
     }
 
     fun setAllFilesAccessGranted(granted: Boolean) {
@@ -173,6 +178,7 @@ object PeanutsUiHost {
                             vm.refresh()
                         }
                         is HostUiEvent.ClearSelections -> vm.clearGameSelections()
+                        is HostUiEvent.OpenSetup -> vm.openSetupFromSettings()
                         is HostUiEvent.AllFilesAccess -> vm.setAllFilesAccessGranted(ev.granted)
                         is HostUiEvent.Verifying -> vm.setVerifying(ev.verifying, ev.label)
                         is HostUiEvent.RowError -> vm.setRowError(ev.row, ev.error)
