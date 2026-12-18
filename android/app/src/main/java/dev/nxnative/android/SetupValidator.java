@@ -427,6 +427,22 @@ public final class SetupValidator {
 
     // ---- 5. Game Folder Validation (Profile-Aware) ----
 
+    private static String checkDumpVersions(File dumpOrNup, ProfileSpec profile) {
+        if (profile == null || profile.supportedVersions.isEmpty()) return null;
+        List<Long> versions = DumpLayout.versions(dumpOrNup);
+        if (versions == null || versions.isEmpty()) return null;
+        for (long v : versions) {
+            if (profile.isVersionSupported(v)) return null;
+        }
+        StringBuilder found = new StringBuilder();
+        for (int i = 0; i < versions.size(); i++) {
+            if (i > 0) found.append(", ");
+            found.append('v').append(versions.get(i));
+        }
+        return "Unsupported version in " + dumpOrNup.getName() + " (found " + found + "). "
+                + profile.name + " requires version " + profile.versionsDescription() + ".";
+    }
+
     public static GameFolderResult validateGameFolder(
             File dir,
             boolean keysReady,
@@ -447,6 +463,10 @@ public final class SetupValidator {
                 if (!dumpId.isEmpty()) {
                     if (!wantId.isEmpty() && !wantId.equalsIgnoreCase(dumpId)) {
                         return GameFolderResult.fail("Wrong game dump (" + dumpId + "). This app requires " + wantLabel + ".");
+                    }
+                    String verErr = checkDumpVersions(dir, profile);
+                    if (verErr != null) {
+                        return GameFolderResult.fail(verErr);
                     }
                     String name = (profile != null && !profile.name.isEmpty()) ? profile.name : dumpId;
                     return GameFolderResult.ok(dir, dumpId, dumpId, name, true, true,
@@ -511,6 +531,10 @@ public final class SetupValidator {
                         if (!nupId.isEmpty()) {
                             if (!wantId.isEmpty() && !wantId.equalsIgnoreCase(nupId)) {
                                 return GameFolderResult.fail("Wrong .nup game (" + nupId + "). This app requires " + wantLabel + ".");
+                            }
+                            String verErr = checkDumpVersions(f, profile);
+                            if (verErr != null) {
+                                return GameFolderResult.fail(verErr);
                             }
                             String name = (profile != null && !profile.name.isEmpty()) ? profile.name : nupId;
                             return GameFolderResult.ok(f, nupId, nupId, name, true, true,
