@@ -13,6 +13,7 @@
 #include "nvn_count.h"
 #include "nvn_tex.h"
 #include "nvn_dpool.h"
+#include "nvn_shpcache.h"
 #include "nvn_cmdarena.h"   // PEANUTS: rooms for empty-pool command memory grants (#807)
 #include "../tex/nvn_deswizzle.h"
 #include "nvn_mtl.h"
@@ -110,6 +111,7 @@ HLE_FORCE("nvnBootstrapLoader", "the NVN graphics API is replaced wholesale with
 #define B(x) ((x) & 0xff)
 
 #include "nvn_obj.h"
+#include "nvn_progsnap.h"   // a BindProgram record's copy of the program
 #include "nvn_capture.h"   // DM_NVN_CAPTURE hooks
 
 // ---------- Device ----------
@@ -504,15 +506,24 @@ static void shp_del(const pool_t *o) {   // nvnMemoryPoolFinalize
     pthread_mutex_unlock(&g_shp_mu);
 }
 // The shader-code pool over [a, a+n) (n 0: one byte), its range in *lo, *hi: 1 = one. Without a lock: the sequence count says whether a writer changed the table meanwhile
+// Each thread remembers answers (nvn_shpcache.h): the search over the sorted table was most of shp_use, a host hot spot on the game's threads (LEGO Horizon Adventures on
+// a Lenovo TB520FU: about 550,000 lookups a second on one thread over some 415 pools). Measured on the tablet's profile: the search alone 1,703 samples; one answer 1,422,
+// four (round robin) 1,193, 16 all checked 1,571, 64 by address 826
+static __thread shpc_slot t_shp[SHPC_N];
 static int shp_find(uint64_t a, uint64_t n, uint64_t *lo, uint64_t *hi) {
     uint64_t e = a + (n ? n : 1); if (e < a) e = UINT64_MAX;
+    { int r = shpc_get(t_shp, atomic_load_explicit(&g_shp_seq, memory_order_acquire), a, e, lo, hi); if (r >= 0) return r; }   // (an odd count, a writer busy, matches no answer)
     for (;;) {
         uint32_t s = atomic_load_explicit(&g_shp_seq, memory_order_acquire);
         if (s & 1) { sched_yield(); continue; }
         int c = atomic_load_explicit(&g_shp_n, memory_order_relaxed), i = shp_lower(e, c) - 1, hit = 0; uint64_t l = 0, h = 0;   // the last pool starting before e (pools do not overlap)
         if (i >= 0) { l = atomic_load_explicit(&g_shp_lo[i], memory_order_relaxed); h = atomic_load_explicit(&g_shp_hi[i], memory_order_relaxed); hit = h > a; }
+        uint64_t nx = i + 1 < c ? atomic_load_explicit(&g_shp_lo[i + 1], memory_order_relaxed) : UINT64_MAX;   // where the next pool starts (a miss's gap ends there)
         atomic_thread_fence(memory_order_acquire);
-        if (atomic_load_explicit(&g_shp_seq, memory_order_relaxed) == s) { if (hit) { *lo = l; *hi = h; } return hit; }
+        if (atomic_load_explicit(&g_shp_seq, memory_order_relaxed) == s) {
+            shpc_put(t_shp, s, a, hit, l, h, i >= 0 ? h : 0, nx);
+            if (hit) { *lo = l; *hi = h; } return hit;
+        }
     }
 }
 // Whether [a, a+n) lies in one live shader-code pool (the host reads program code there on the CPU: keys_hash, vka_shader.c shdump)
@@ -1139,10 +1150,12 @@ NVN(nvnProgramInitialize, NVNboolean, NVNprogram *p, NVNdevice *d) {
     (void)d; memset(p, 0, sizeof(prog_t)); ((prog_t *)p)->magic = MAGIC('P', 'R', 'O', 'G'); return 1;
 }
 static void pk_drop(const prog_t *p);   // PEANUTS(upstream-candidate): program keys by serial (below)
+static int pk_owned_by(const prog_t *p);
 // A backend without per-queue bindings has nothing to drop at a program's finalize (the Vulkan replay's is vka_worker.c; upstream nxnative's Metal one, nvn_mtl.m, is not ported here)
-__attribute__((weak)) void mtl_prog_forget(const prog_t *p) { (void)p; }
+__attribute__((weak)) void mtl_prog_forget(const prog_t *p, uint64_t serial) { (void)p; (void)serial; }
 NVN(nvnProgramFinalize, void, NVNprogram *p) {
-    pthread_mutex_lock(&g_sub_mu); mtl_prog_forget((const prog_t *)p); pthread_mutex_unlock(&g_sub_mu);
+    // the serial goes from the queues' bindings (record copies, nvn_progsnap.h) only when this object owns its keys: a copy's finalize leaves them to the owner
+    pthread_mutex_lock(&g_sub_mu); mtl_prog_forget((const prog_t *)p, pk_owned_by((const prog_t *)p) ? ((const prog_t *)p)->serial : 0); pthread_mutex_unlock(&g_sub_mu);
     mtl_prog_release((prog_t *)p); ((prog_t *)p)->magic = 0; pk_drop((const prog_t *)p);   // PEANUTS(upstream-candidate)
 }
 // PEANUTS(upstream-candidate) begin: a program's per-stage keys (side table: the program's serial → host object; bit i of ok = stage i computed). Kept by serial, as the replay keeps the program's resolved
@@ -1159,6 +1172,21 @@ static prog_keys_t *pk_get(const prog_t *p, int make) {
     if (!k && make) { k = calloc(1, sizeof *k); if (!k) { pthread_mutex_unlock(&g_pk_mu); die("prog_keys allocation failed"); } plat_ptrmap_set(g_pk, pk_id(p), k); }
     pthread_mutex_unlock(&g_pk_mu);
     return k;
+}
+// Whether p may drop the keys its serial finds (as pk_drop decides); also when there are none left
+static int pk_owned_by(const prog_t *p) {
+    pthread_mutex_lock(&g_pk_mu);
+    prog_keys_t *k = g_pk ? (prog_keys_t *)plat_ptrmap_get(g_pk, pk_id(p)) : NULL; int r = !k || nvn_pk_may_drop(k->owner, p);
+    pthread_mutex_unlock(&g_pk_mu);
+    return r;
+}
+// The keys SetShaders made for p's serial, copied for a BindProgram record (nvn_progsnap.h); 0 = none
+static uint8_t pk_copy(const prog_t *p, uint8_t key[6][8]) {
+    pthread_mutex_lock(&g_pk_mu);
+    prog_keys_t *k = g_pk ? (prog_keys_t *)plat_ptrmap_get(g_pk, pk_id(p)) : NULL; uint8_t ok = k ? k->ok : 0;
+    if (k) memcpy(key, k->key, sizeof k->key);
+    pthread_mutex_unlock(&g_pk_mu);
+    return ok;
 }
 static void pk_drop(const prog_t *p) {
     pthread_mutex_lock(&g_pk_mu);
@@ -1209,8 +1237,10 @@ __attribute__((weak)) void nvn_tf_ctl_note(const uint8_t key[8], const void *con
 int prog_key_ready(const prog_t *p, unsigned st) { if (st >= p->nstage) return 0; prog_keys_t *k = pk_get(p, 0); return k && (k->ok >> st & 1); }
 int prog_key(const prog_t *p, unsigned st, uint8_t key[8]) {
     if (st >= p->nstage) return 0;
+    if (nvn_prog_snap_key(p, st, key)) return 1;   // a BindProgram record's copy carries the keys SetShaders made
     prog_keys_t *k = pk_get(p, 1);
-    if (!(k->ok >> st & 1)) { if (keys_hash(&p->sd[st], 0, k->key[st])) nvn_tf_ctl_note(k->key[st], p->sd[st].control); /* PEANUTS: transform feedback layout (above) */ k->ok |= (uint8_t)(1u << st); }
+    // a stage without a control section has no key (0: the replay skips the program's draws); it used to get key 0, logged as a missing shader 0000000000000000
+    if (!(k->ok >> st & 1)) { if (!keys_hash(&p->sd[st], 0, k->key[st])) return 0; nvn_tf_ctl_note(k->key[st], p->sd[st].control); /* PEANUTS: transform feedback layout (above) */ k->ok |= (uint8_t)(1u << st); }
     memcpy(key, k->key[st], 8);
     return 1;
 }
@@ -1714,7 +1744,12 @@ static inline void *rec(NVNcommandBuffer *c, uint32_t op, size_t payload) {
 #define RECN(c, OP, T, ARR, N) ((T *)rec((c), (OP), offsetof(T, ARR) + sizeof(((T *)0)->ARR[0]) * (size_t)(N)))
 #define RECN_RAW(c, OP, T, ARR, N) ((T *)rec_raw((c), (OP), offsetof(T, ARR) + sizeof(((T *)0)->ARR[0]) * (size_t)(N)))
 // Draws carry the indirect / multi-draw fields (ind onwards) only when they use them: a plain indexed draw record is 0x28 bytes instead of 0x40 (nvn_obj.h draw_rec)
-static inline void rec_draw(NVNcommandBuffer *c, p_draw d) { shp_bind(SHK_IND, d.ind, 16); shp_bind(SHK_IND, d.mdi_cnt, 4); size_t n = d.ind || d.mdi_cnt ? sizeof d : offsetof(p_draw, ind); memcpy(rec_raw(c, OP_DRAW, n), &d, n); }
+// Whether the game has recorded a mesh draw yet (vka_exec.c memu_before_draw: no look-ahead for mesh draws before one exists, vka_memu_ahead.h)
+static _Atomic int g_mesh_recorded;
+int nvn_mesh_recorded(void) { return atomic_load_explicit(&g_mesh_recorded, memory_order_acquire); }
+static inline void rec_draw(NVNcommandBuffer *c, p_draw d) {
+    if (d.prim == NVN_PRIM_MESH && !atomic_load_explicit(&g_mesh_recorded, memory_order_relaxed)) atomic_store_explicit(&g_mesh_recorded, 1, memory_order_release);
+    shp_bind(SHK_IND, d.ind, 16); shp_bind(SHK_IND, d.mdi_cnt, 4); size_t n = d.ind || d.mdi_cnt ? sizeof d : offsetof(p_draw, ind); memcpy(rec_raw(c, OP_DRAW, n), &d, n); }
 static inline void rec_draw_idx(NVNcommandBuffer *c, p_draw_idx d) {
     shp_bind(SHK_IBUF, d.ibuf, d.ind || d.count <= 0 ? 0 : (uint64_t)d.count << (d.itype == 0 ? 0 : d.itype == 1 ? 1 : 2)); shp_bind(SHK_IND, d.ind, 20); shp_bind(SHK_IND, d.mdi_cnt, 4);
     size_t n = d.ind || d.mdi_cnt ? sizeof d : offsetof(p_draw_idx, ind); memcpy(rec_raw(c, OP_DRAW_IDX, n), &d, n); }
@@ -1777,8 +1812,13 @@ NVN(nvnCommandBufferSetScissor, void, NVNcommandBuffer *c, int x, int y, int w, 
     *REC_RAW(c, OP_SCISSOR, p_scissor) = (p_scissor){x, y, w, h}; }
 NVN(nvnCommandBufferSetDepthRange, void, NVNcommandBuffer *c, float n, float f) {
     *REC_RAW(c, OP_DEPTH_RANGE, p_depth_range) = (p_depth_range){n, f}; }
+// The record binds its own copy of the program and its keys (nvn_progsnap.h): the game may finalize the program and reuse its memory before the replay reads the record
 NVN(nvnCommandBufferBindProgram, void, NVNcommandBuffer *c, const NVNprogram *p, int stages) {
-    *REC(c, OP_BIND_PROGRAM, p_bind_program) = (p_bind_program){(const prog_t *)p, stages};
+    p_bind_program *r = (p_bind_program *)rec(c, OP_BIND_PROGRAM, SNAP_OFF(p_bind_program) + sizeof(prog_snap_t));
+    const prog_t *g = (const prog_t *)p; uint8_t key[6][8]; uint8_t ok = g && g->magic == PROG_MAGIC ? pk_copy(g, key) : 0;
+    r->prog = nvn_prog_snap((prog_snap_t *)((uint8_t *)r + SNAP_OFF(p_bind_program)), g, ok ? (const uint8_t (*)[8])key : NULL, ok); r->stages = stages;
+    if (g && r->prog == g) { static int red;
+        if (red++ < 4) LOG("[RED] BindProgram of an object that is no initialized program (magic %08x): recorded as is; the replay skips its draws while it is not one", g->magic); }
 }
 static inline void bind_state(NVNcommandBuffer *c, int kind, const void *st, size_t n) {
     size_t pay = offsetof(p_bind_state, bytes) + n;
