@@ -1,6 +1,6 @@
 # Standalone Generic UI Guide (`main`)
 
-This branch provides a config-driven, single-game Jetpack Compose launcher, 8-category Settings Hub, Preparing Shaders prewarm overlay, and live-only In-Game Drawer designed so any Switch 1 game fork can ship a clean standalone Android APK with minimal configuration.
+This branch provides a config-driven, single-game Jetpack Compose launcher, 9-category Settings Hub (with multi-profile switching), Preparing Shaders prewarm overlay, and live-only In-Game Drawer designed so any Switch 1 game fork can ship a clean standalone Android APK with minimal configuration.
 
 ## 1. Targeting a Game Profile
 1. Add your game profile folder under `dm/games/<TITLE_ID>/` (containing `game.tsv`, `shader_map.tsv`, `shader_pairs.tsv`, etc.).
@@ -16,6 +16,7 @@ This branch provides a config-driven, single-game Jetpack Compose launcher, 8-ca
      -PnxLabel="My Game"
    ```
 3. The Setup screen automatically reads the active profile (`ActiveProfileInfo`), displays a `Target: <Game> • Update v<Ver>` pill, and validates your selected `prod.keys`, firmware `.zip`, Base Game folder, required Update version, and optional DLC folder before building.
+4. **Runtime Profile Import & Multi-Profile Switcher (`ProfileOverride.java`, `ProfilesSettingsScreen.kt`)**: Users can also import another game's profile (`.zip` containing `game.tsv` + optional `.profile.bin`/TSVs, or a standalone `game.tsv`) directly on Setup or in **Settings → Profiles** without rebuilding the APK. Saved profiles live under `<files>/profile_override/data/<TITLE_ID>/`, can be switched or deleted anytime, and keep per-game preferences (`<key>@<titleId>`), mods, cheats, shaders, pipeline caches, and build reuse isolated while sharing the 8-slot console user list.
 
 ## 2. Branding & Theme (`android/app/src/main/assets/ui_config.json`)
 Edit `ui_config.json` (parsed by `UiConfigLoader` into `LocalUiConfig`) to customize the app without touching Kotlin code:
@@ -36,7 +37,8 @@ Edit `ui_config.json` (parsed by `UiConfigLoader` into `LocalUiConfig`) to custo
 - `gamePresets`: Optional map keyed by uppercase 16-hex Title ID (`recommendedWindow`, `recommendedFpsCap`, `driverHint`).
 
 ## 3. Screen Flow & Responsive Layouts
-- **Setup**: Centered (`widthIn(max = 680.dp)`) checklist on phones, tablets, and landscape handhelds. Includes optional **Import Pack (`.zip` or folder)** to skip shader building. Folder selection uses an upgraded SAF resolver supporting Internal Storage, Downloads, Documents, SD cards, USB OTG, and OEM file managers.
+- **Setup**: Centered (`widthIn(max = 680.dp)`) checklist on phones, tablets, and landscape handhelds. Includes optional **Import Pack (`.zip` or folder)** to skip shader building and **Import Game Profile (`.zip` / `game.tsv`)**. Folder selection uses an upgraded SAF resolver supporting Internal Storage, Downloads, Documents, SD cards, USB OTG, and OEM file managers.
+- **Upfront Validation & Integrity**: `SetupValidator` blocks wrong-game/wrong-region dumps (exact Title ID / `app_id` match) and unsupported game versions (`game.tsv` `build` rows for NSP/NSZ/XCI/XCZ, `.nup`, and multi-version unpacked dumps). All file importers (profiles, drivers, packs, mods, cheats, saves, firmware, keys, LSFG DLL) enforce size/format caps, stage to temporary files before replacing live assets, and clean up failed/stale staging files. Before shader translation starts, `.nup` builds run full SHA-256 verification on Base, Update, and DLC NCAs (`nx_verify.c`), and Direct NSP/XCI builds verify NCA sizes against CNMT/headers plus ExeFS and Base/Update/DLC RomFS hash layers (`nx_direct.c`).
 - **Building**: Live stage progress with Pause/Resume and Cancel controls.
 - **Ready**: Portrait centered card layout on phones; automatic 2-column split (cover art left, title + status + Play/Settings actions right) on landscape phones, tablets, and handhelds.
 - **Preparing Shaders (`GameActivity.java`)**: Appears automatically during cold Vulkan pipeline prewarm on first launch with a new custom driver or System GPU driver (or after clearing pipeline cache). Displays active driver name, `%`, `done / total pipelines`, elapsed timer + `pipelines/s`, and a **Cancel** button.

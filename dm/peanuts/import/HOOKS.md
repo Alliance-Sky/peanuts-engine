@@ -78,6 +78,8 @@ A base with no RomFS section (a stub base: Batman: Arkham Knight's has only an E
 whole RomFS is checked against its own levels as any patch is, and one with a relocation into the base is refused before the check would read that range
 and call the update damaged (`the update v<n> reads parts of the base game's RomFS, and the base <id> has no RomFS`). <!-- PEANUTS -->
 
+Direct NSP/XCI mode (`nx_direct.c`: `nximport_extract_exefs` and `nximport_romfs_open`) applies the same CNMT and NCA-header size checks in `open_direct_nca`, calls `nx_sec_verify` on Base RomFS (when BKTR-patched or standalone), Update RomFS, every DLC RomFS, and ExeFS (failing fast on error), and surfaces the resulting damage/key messages through `Compressed.failure` / `Compressed.keys` in `BuildService.runDirectExtract` (`direct_test` covers corrupted Base, Update, and DLC fixtures).
+
 Messages: `<file>: the base game|the update v<n>|the DLC <id> is damaged: <why>` (`title_what`). A container cut short is `nx_nca.c`'s own
 `<file>: <nca> lies outside its file (…): the file is cut off` (#697), unless the NCA is whole though its entry runs past the file's end: its header's own size fits
 in the file and those bytes hash to its name, and it is taken at that size (#1408). `dev.peanuts.build.Compressed.failure` makes the card's words of both, one
