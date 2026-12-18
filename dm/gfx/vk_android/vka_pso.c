@@ -1125,7 +1125,14 @@ static void *opt_main(void *a) {
         const vka_shader *pre = j->sh[7] ? j->sh[7] : j->sh[0];
         uint64_t key = pre ? pre->key : (j->sh[1] ? j->sh[1]->key : 0);
         as_wait_idle(0);   // PEANUTS: not while a draw waits for its pipeline (Turnip compiles one at a time)
-        while (vka_thermal_status() >= 3) { usleep(1000000); pause_point(); as_wait_idle(0); }   // PEANUTS: hold speculative GPL optimization at SEVERE/CRITICAL thermals (linked pipeline draws meanwhile)
+        { static _Atomic int th_hold;
+          for (;;) {
+              int ts = vka_thermal_status(); float hr = vka_thermal_headroom();
+              if (ts >= 3 || hr >= 0.85f) atomic_store_explicit(&th_hold, 1, memory_order_relaxed);
+              else if (atomic_load_explicit(&th_hold, memory_order_relaxed) && ts < 3 && !(hr >= 0.80f)) atomic_store_explicit(&th_hold, 0, memory_order_relaxed);
+              if (!atomic_load_explicit(&th_hold, memory_order_relaxed)) break;
+              usleep(1000000); pause_point(); as_wait_idle(0);
+          } }   // PEANUTS: hold speculative GPL optimization at high thermals/headroom (linked pipeline draws meanwhile)
         int tok = gate_enter(0, gate_heavy(pre, j->sh[1]));   // speculative: its linked pipeline draws meanwhile
         gate_hold(tok, key);
         pstate *P = malloc(sizeof *P);
@@ -1600,6 +1607,7 @@ static void *pw_main(void *a) {
         if (g_sw_only && mem_mb) { uint64_t av = mem_avail_mb(); if (av && av < mem_mb) { static _Atomic int once; if (!atomic_exchange(&once, 1)) VLOG("Smoother next start: the prewarm stopped at %llu MB available (DM_VK_PREWARM_MEM_MB=%u): this driver holds memory for each pipeline", (unsigned long long)av, mem_mb); break; } }   // PEANUTS: on a driver that does not prewarm, every thread stops (before the wait below, which would wait for a thread that stopped)
         if (me > 0 && mem_mb && !g_sw_only) { uint64_t t0 = 0, av; while ((av = mem_avail_mb()) && av < mem_mb && nm < limit && atomic_load(&g_pw_next) < limit - nm) { if (!t0) t0 = now_ns(); usleep(250000); pause_point(); }   // PEANUTS: !g_sw_only
                                 if (t0) atomic_fetch_add(&g_pw_memwait_ns, now_ns() - t0); }
+        if (me > 0 && !g_sw_only) { while (!atomic_load(&g_pp_skip) && nm < limit && atomic_load(&g_pw_next) < limit - nm && (vka_thermal_status() >= 2 || vka_thermal_headroom() >= 0.80f)) { usleep(250000); pause_point(); } }
         if (g_sw_tf_n && !atomic_load(&g_pp_skip)) { uint32_t t = atomic_fetch_add(&g_sw_tf_next, 1); if (t < g_sw_tf_n) { sw_tf_make(t); continue; } }   // PEANUTS: Smoother next start's capture pipelines first (sw_tf_make)
         uint32_t i = me == 0 ? atomic_fetch_add(&g_pw_next_mesh, 1) : nm;   // the mesh thread: the next mesh record while there is one
         if (i >= nm) { uint32_t q = atomic_fetch_add(&g_pw_next, 1); i = nm + q; }
