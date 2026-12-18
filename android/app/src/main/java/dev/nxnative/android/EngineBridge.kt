@@ -78,6 +78,35 @@ data class GlobalSettingsSnapshot(
 object EngineBridge {
 
     @JvmStatic
+    fun profileSpecFor(titleId: String?): SetupValidator.ProfileSpec? {
+        val tid = titleId?.trim()?.uppercase().orEmpty()
+        if (tid.isEmpty()) return null
+        val prof = Profile.of(tid) ?: return null
+        return SetupValidator.ProfileSpec(
+            prof.titleId,
+            prof.name,
+            prof.buildMap().keys,
+            prof.supportedShort(),
+            prof.firmwareFonts,
+        )
+    }
+
+    @JvmStatic
+    fun isGameReady(context: Context, titleId: String?): Boolean {
+        val tid = titleId?.trim()?.uppercase().orEmpty()
+        if (tid.isEmpty()) return false
+        val appCtx = context.applicationContext
+        for (g in Game.load(appCtx)) {
+            if (!g.titleId.equals(tid, ignoreCase = true)) continue
+            val gameFile = if (g.gameDir.isNotBlank()) File(g.gameDir) else null
+            val gameExists = gameFile != null && gameFile.exists() && (!DumpLayout.Direct.`is`(gameFile) || DumpLayout.Direct.filesExist(gameFile))
+            val packExists = g.packDir.isNotBlank() && File(g.packDir).isDirectory
+            if (gameExists && packExists) return true
+        }
+        return false
+    }
+
+    @JvmStatic
     fun resolveActiveProfileSpec(targetTitleId: String?): SetupValidator.ProfileSpec? {
         val overrideId = ProfileOverride.activeTitleId()
         val target = if (overrideId.isNotEmpty()) overrideId else targetTitleId?.trim().orEmpty()

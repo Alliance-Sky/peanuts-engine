@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -192,8 +193,7 @@ fun LauncherRoot(
                     }
                 }
                 state.forceSetupScreen && state.isReadyToPlay -> {
-                    settingsRoute = SettingsRoute.SETUP_FILES
-                    viewModel.selectDestination(LauncherDestination.SETTINGS)
+                    viewModel.returnToReadyScreen()
                 }
             }
         },
@@ -219,10 +219,13 @@ fun LauncherRoot(
                             contentPadding = innerPadding,
                             onRefresh = viewModel::refresh,
                             onOpenSettings = { viewModel.selectDestination(LauncherDestination.SETTINGS) },
+                            onReturnToReady = viewModel::returnToReadyScreen,
+                            onSelectReadyGame = viewModel::selectReadyGame,
                             actions = actions,
                         )
                     LauncherDestination.SETTINGS -> {
-                        val activeTitleId = state.installedGame?.titleId
+                        val activeTitleId = state.displayReadyGame?.titleId
+                            ?: state.installedGame?.titleId
                             ?: state.activeProfile?.titleId
                             ?: state.config.targetTitleId
                             ?: ""
@@ -354,6 +357,8 @@ private fun SingleGameFlowWorkspace(
     contentPadding: PaddingValues,
     onRefresh: () -> Unit,
     onOpenSettings: () -> Unit,
+    onReturnToReady: () -> Unit,
+    onSelectReadyGame: (String) -> Unit,
     actions: LauncherActions,
 ) {
     val tokens = LocalPeanutsTheme.current
@@ -380,8 +385,8 @@ private fun SingleGameFlowWorkspace(
             ),
             navigationIcon = {
                 if (stage == SingleGameStage.SETUP && state.forceSetupScreen && state.isReadyToPlay) {
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to Settings")
+                    IconButton(onClick = onReturnToReady) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to Ready Games")
                     }
                 }
             },
@@ -449,6 +454,7 @@ private fun SingleGameFlowWorkspace(
                     state = state,
                     posture = posture,
                     onOpenSettings = onOpenSettings,
+                    onSelectReadyGame = onSelectReadyGame,
                     actions = actions,
                 )
             }
@@ -1013,11 +1019,12 @@ private fun SingleGameReadyStage(
     state: LauncherUiState,
     posture: AdaptivePostureState,
     onOpenSettings: () -> Unit,
+    onSelectReadyGame: (String) -> Unit,
     actions: LauncherActions,
 ) {
     val tokens = LocalPeanutsTheme.current
     val cfg = LocalUiConfig.current
-    val game = state.installedGame
+    val game = state.displayReadyGame ?: state.installedGame
     val profile = state.activeProfile
 
     val title = game?.name?.ifBlank { null }
@@ -1160,13 +1167,48 @@ private fun SingleGameReadyStage(
             }
         }
 
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 20.dp),
-            contentAlignment = Alignment.Center,
+                .padding(horizontal = 24.dp, vertical = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
         ) {
+            if (state.readyGames.size > 1) {
+                Row(
+                    modifier = Modifier
+                        .widthIn(max = 760.dp)
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(bottom = 18.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    state.readyGames.forEach { entry ->
+                        val selected = entry.titleId.equals(titleId, ignoreCase = true)
+                        Surface(
+                            onClick = { onSelectReadyGame(entry.titleId) },
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (selected) tokens.colors.accent else tokens.colors.surfaceElevated,
+                            border = BorderStroke(
+                                1.dp,
+                                if (selected) tokens.colors.accent else tokens.colors.borderSubtle,
+                            ),
+                        ) {
+                            Text(
+                                text = entry.name.ifBlank { entry.titleId },
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (selected) Color.Black else tokens.colors.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
             if (wideLandscape) {
                 Row(
                     modifier = Modifier

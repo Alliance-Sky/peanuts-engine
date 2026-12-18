@@ -466,12 +466,16 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
             try {
                 ProfileOverride.clear(getFilesDir());
                 clearSelectedGameInputs();
+                SetupValidator.ProfileSpec defSpec = activeProfileSpec();
+                boolean defReady = defSpec != null && EngineBridge.isGameReady(this, defSpec.titleId);
+                String defId = defSpec != null ? defSpec.titleId : "";
                 runOnUiThread(() -> {
                     if (uiHandle != null) {
                         uiHandle.clearGameSelections();
                         uiHandle.setBuildProgress(false, false, 0, "Setup target set to APK default (imported profiles stay active).", false);
                         uiHandle.requestRefresh();
-                        uiHandle.openSetup();
+                        if (defReady) uiHandle.openReadyGame(defId);
+                        else uiHandle.openSetup();
                     }
                     android.widget.Toast.makeText(this, "Setup target: APK default", android.widget.Toast.LENGTH_SHORT).show();
                 });
@@ -495,13 +499,17 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
             try {
                 ProfileOverride.SavedProfile switched = ProfileOverride.activate(getFilesDir(), titleId);
                 clearSelectedGameInputs();
-                String msg = "Setup target: " + switched.name + " (" + switched.titleId + ")";
+                boolean ready = EngineBridge.isGameReady(this, switched.titleId);
+                String msg = ready
+                        ? "Selected ready game: " + switched.name + " (" + switched.titleId + ")"
+                        : "Setup target: " + switched.name + " (" + switched.titleId + ")";
                 runOnUiThread(() -> {
                     if (uiHandle != null) {
                         uiHandle.clearGameSelections();
                         uiHandle.setBuildProgress(false, false, 0, msg, false);
                         uiHandle.requestRefresh();
-                        uiHandle.openSetup();
+                        if (ready) uiHandle.openReadyGame(switched.titleId);
+                        else uiHandle.openSetup();
                     }
                     android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show();
                 });
@@ -808,13 +816,55 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
     private void validateAndApplyGameFolder(File dir) {
         boolean keysReady = ensureVerifiedKeysLoaded();
         SetupValidator.ProfileSpec profile = activeProfileSpec();
+        SetupValidator.ProbeProvider probeProvider = f -> ImporterPort.get().probe(f.getPath());
         SetupValidator.GameFolderResult res = SetupValidator.validateGameFolder(
                 dir,
                 keysReady,
                 profile,
-                f -> ImporterPort.get().probe(f.getPath()),
+                probeProvider,
                 Pack::playableIdOf
         );
+        if (!res.valid) {
+            // Auto-switch Setup Target if the picked game matches another installed profile.
+            String curId = profile != null ? profile.titleId : "";
+            for (Profile cand : Profile.all()) {
+                if (cand.titleId.equalsIgnoreCase(curId)) continue;
+                SetupValidator.ProfileSpec candSpec = EngineBridge.profileSpecFor(cand.titleId);
+                if (candSpec == null) continue;
+                SetupValidator.GameFolderResult candRes = SetupValidator.validateGameFolder(
+                        dir,
+                        keysReady,
+                        candSpec,
+                        probeProvider,
+                        Pack::playableIdOf
+                );
+                if (candRes.valid) {
+                    try {
+                        if (ProfileOverride.isActive(cand.titleId)) {
+                            ProfileOverride.activate(getFilesDir(), cand.titleId);
+                        } else {
+                            ProfileOverride.deactivate(getFilesDir());
+                        }
+                        profile = candSpec;
+                        res = candRes;
+                        selectedUpdateFolder = null;
+                        selectedUpdateFile = null;
+                        selectedDlcFolder = null;
+                        selectedDlcFiles = new ArrayList<>();
+                        final String switchedName = cand.name;
+                        runOnUiThread(() -> {
+                            if (uiHandle != null) {
+                                uiHandle.setUpdateFolderSelected("", "");
+                                uiHandle.setDlcFolderSelected("", "", 0);
+                                uiHandle.requestRefresh();
+                            }
+                            android.widget.Toast.makeText(this, "Auto-selected profile: " + switchedName, android.widget.Toast.LENGTH_SHORT).show();
+                        });
+                    } catch (Exception ignored) {}
+                    break;
+                }
+            }
+        }
         if (!res.valid) {
             selectedGameFolder = null;
             selectedBaseInput = null;
@@ -846,10 +896,12 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                 ? res.summary + " • Existing build found (no rebuild needed)"
                 : (compressedDirectNote ? res.summary + " • Compressed (.nsz/.xcz): will build .nup" : res.summary);
         final boolean hasReadyPack = existingReadyPack != null;
+        final boolean finalIsNupOrDump = res.isNupOrDump || hasReadyPack;
+        final boolean finalIncludesUpdate = res.includesSupportedUpdate || hasReadyPack;
 
         runOnUiThread(() -> {
             if (uiHandle != null) {
-                uiHandle.setGameFolder(dir.getPath(), folderSummary, res.isNupOrDump || hasReadyPack, res.includesSupportedUpdate || hasReadyPack);
+                uiHandle.setGameFolder(dir.getPath(), folderSummary, finalIsNupOrDump, finalIncludesUpdate);
                 uiHandle.setBuildProgress(false, false, 0, "Verified Base Game: " + folderSummary, false);
             }
         });

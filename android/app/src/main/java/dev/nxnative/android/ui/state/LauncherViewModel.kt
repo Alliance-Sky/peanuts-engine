@@ -75,10 +75,17 @@ data class LauncherUiState(
     val setup: SetupSelections = SetupSelections(),
     val buildProgress: BuildProgressState = BuildProgressState(),
     val installedGame: GameEntry? = null,
+    val readyGames: List<GameEntry> = emptyList(),
+    val selectedReadyTitleId: String = "",
     val settings: GlobalSettingsSnapshot? = null,
 ) {
+    val displayReadyGame: GameEntry?
+        get() = readyGames.firstOrNull { it.titleId.equals(selectedReadyTitleId, ignoreCase = true) }
+            ?: installedGame?.takeIf { it.status == GameReadinessStatus.READY }
+            ?: readyGames.firstOrNull()
+
     val isReadyToPlay: Boolean
-        get() = installedGame?.status == GameReadinessStatus.READY
+        get() = displayReadyGame != null
 
     val updateRequired: Boolean
         get() = (activeProfile?.requiresUpdate == true) &&
@@ -123,6 +130,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 keysOk to fwOk
             }
 
+            val readyList = games.filter { it.status == GameReadinessStatus.READY }
             val effectiveTarget = profile?.titleId?.takeIf { it.isNotBlank() } ?: cfg.targetTitleId
             val targetGame = if (effectiveTarget.isNotBlank()) {
                 games.firstOrNull { it.titleId.equals(effectiveTarget, ignoreCase = true) }
@@ -131,11 +139,24 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             }
 
             _uiState.update { prev ->
+                val newlyReady = targetGame?.takeIf { tg ->
+                    tg.status == GameReadinessStatus.READY &&
+                        prev.readyGames.none { it.titleId.equals(tg.titleId, ignoreCase = true) }
+                }?.titleId
+                val keepSelected = prev.selectedReadyTitleId.takeIf { sel ->
+                    sel.isNotBlank() && readyList.any { it.titleId.equals(sel, ignoreCase = true) }
+                }
+                val resolvedSelected = newlyReady
+                    ?: keepSelected
+                    ?: targetGame?.takeIf { it.status == GameReadinessStatus.READY }?.titleId
+                    ?: readyList.firstOrNull()?.titleId.orEmpty()
                 prev.copy(
                     isLoading = false,
                     config = cfg,
                     activeProfile = profile,
                     installedGame = targetGame,
+                    readyGames = readyList,
+                    selectedReadyTitleId = resolvedSelected,
                     settings = settings,
                     setup = prev.setup.copy(
                         hasAllFilesAccess = hasAccess,
@@ -165,6 +186,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun returnToReadyScreen() {
         _uiState.update {
             it.copy(
+                destination = LauncherDestination.SETUP,
+                forceSetupScreen = false,
+            )
+        }
+    }
+
+    fun selectReadyGame(titleId: String) {
+        val tid = titleId.trim().uppercase()
+        _uiState.update {
+            it.copy(
+                selectedReadyTitleId = if (tid.isNotEmpty()) tid else it.selectedReadyTitleId,
                 destination = LauncherDestination.SETUP,
                 forceSetupScreen = false,
             )
