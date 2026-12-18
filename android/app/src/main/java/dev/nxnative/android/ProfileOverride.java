@@ -34,6 +34,10 @@ public final class ProfileOverride {
     private ProfileOverride() {}
 
     private static final long MAX_IMPORT_BYTES = 128L * 1024L * 1024L;
+    private static final long MAX_EXTRACTED_BYTES = 256L * 1024L * 1024L;
+    private static final int MAX_EXTRACTED_FILES = 5000;
+    private static final long MAX_GAME_TSV_BYTES = 8L * 1024L * 1024L;
+    private static final int DM_PROFILE_MAGIC = 0x504E5052;
     private static final Pattern TITLE_ID_EXACT = Pattern.compile("[0-9A-Fa-f]{16}");
     private static final Pattern TITLE_ID_FIND = Pattern.compile("(?<![0-9A-Fa-f])(0100[0-9A-Fa-f]{12})(?![0-9A-Fa-f])");
     private static final Pattern DIGITS = Pattern.compile("\\d+");
@@ -255,6 +259,8 @@ public final class ProfileOverride {
         init(filesDir);
         File r = root();
         if (r == null) return Collections.emptyList();
+        new File(r, "import.tmp").delete();
+        deleteTree(new File(r, "stage"));
         File dataRoot = new File(r, "data");
         File[] dirs = dataRoot.listFiles();
         if (dirs == null || dirs.length == 0) return Collections.emptyList();
@@ -379,8 +385,14 @@ public final class ProfileOverride {
             if (!gameTsv.isFile() || gameTsv.length() == 0) {
                 throw new IOException("Profile archive does not contain a valid game.tsv.");
             }
+            verifyGameTsvText(gameTsv);
 
-            Map<String, List<String[]>> rows = parseTsv(gameTsv);
+            Map<String, List<String[]>> rows;
+            try {
+                rows = parseTsv(gameTsv);
+            } catch (java.nio.charset.CharacterCodingException e) {
+                throw new IOException("game.tsv is not valid UTF-8 text (file may be corrupted).", e);
+            }
             String titleId = resolveTitleId(rows, folderHintId, displayName);
             if (titleId.isEmpty()) {
                 throw new IOException("Could not determine 16-hex Title ID from game.tsv, folder name, or filename.");
@@ -388,6 +400,7 @@ public final class ProfileOverride {
             if (!rows.containsKey("name") && !rows.containsKey("build")) {
                 throw new IOException("game.tsv is missing both 'name' and 'build' entries.");
             }
+            verifyBundledProfileBins(stageDir, titleId);
 
             String row = buildProfileRow(titleId, stageDir, rows);
             List<Profile> parsed = Profile.parse(row);
@@ -420,6 +433,60 @@ public final class ProfileOverride {
         }
     }
 
+    private static void verifyGameTsvText(File gameTsv) throws IOException {
+        if (gameTsv.length() > MAX_GAME_TSV_BYTES) {
+            throw new IOException("game.tsv is too large (> 8 MB); select a valid profile file.");
+        }
+        byte[] buf = new byte[8192];
+        try (InputStream in = new FileInputStream(gameTsv)) {
+            for (int n; (n = in.read(buf)) > 0; ) {
+                for (int i = 0; i < n; i++) {
+                    if (buf[i] == 0) {
+                        throw new IOException("Selected file is binary or corrupted, not a valid game.tsv text file.");
+                    }
+                }
+            }
+        }
+    }
+
+    private static void verifyBundledProfileBins(File stageDir, String titleId) throws IOException {
+        File[] candidates = new File[] {
+                new File(stageDir, titleId + ".profile.bin"),
+                new File(stageDir, "profile.bin")
+        };
+        for (File bin : candidates) {
+            if (!bin.isFile()) continue;
+            if (bin.length() < 40) {
+                throw new IOException(bin.getName() + " is truncated or corrupted.");
+            }
+            byte[] hdr = new byte[40];
+            try (InputStream in = new FileInputStream(bin)) {
+                int off = 0;
+                while (off < hdr.length) {
+                    int n = in.read(hdr, off, hdr.length - off);
+                    if (n < 0) break;
+                    off += n;
+                }
+                if (off < hdr.length) {
+                    throw new IOException(bin.getName() + " is truncated or corrupted.");
+                }
+            }
+            int magic = (hdr[0] & 0xFF)
+                    | ((hdr[1] & 0xFF) << 8)
+                    | ((hdr[2] & 0xFF) << 16)
+                    | ((hdr[3] & 0xFF) << 24);
+            if (magic != DM_PROFILE_MAGIC) {
+                throw new IOException(bin.getName() + " has an invalid header (corrupted or not a Peanuts profile.bin).");
+            }
+            int end = 8;
+            while (end < 40 && hdr[end] != 0) end++;
+            String binId = new String(hdr, 8, end - 8, StandardCharsets.UTF_8).trim();
+            if (!binId.isEmpty() && !binId.equalsIgnoreCase(titleId)) {
+                throw new IOException(bin.getName() + " is for " + binId + ", not " + titleId + ".");
+            }
+        }
+    }
+
     private static boolean isZipFile(File f) throws IOException {
         byte[] magic = new byte[4];
         try (InputStream in = new FileInputStream(f)) {
@@ -431,8 +498,8 @@ public final class ProfileOverride {
     }
 
     private static String extractProfileZip(File zipFile, File stageDir) throws IOException {
+        Set<String> prefixes = new HashSet<>();
         String bestPrefix = null;
-        int bestDepth = Integer.MAX_VALUE;
         try (ZipInputStream z = new ZipInputStream(new BufferedInputStream(new FileInputStream(zipFile)))) {
             for (ZipEntry e; (e = z.getNextEntry()) != null; ) {
                 if (e.isDirectory()) continue;
@@ -441,16 +508,16 @@ public final class ProfileOverride {
                 if (norm.equals("game.tsv") || norm.endsWith("/game.tsv")) {
                     int slash = norm.lastIndexOf('/');
                     String prefix = slash >= 0 ? norm.substring(0, slash + 1) : "";
-                    int depth = prefix.isEmpty() ? 0 : prefix.split("/").length;
-                    if (depth < bestDepth) {
-                        bestDepth = depth;
-                        bestPrefix = prefix;
-                    }
+                    prefixes.add(prefix);
+                    bestPrefix = prefix;
                 }
             }
         }
-        if (bestPrefix == null) {
+        if (prefixes.isEmpty() || bestPrefix == null) {
             throw new IOException("Zip archive does not contain a game.tsv file.");
+        }
+        if (prefixes.size() > 1) {
+            throw new IOException("Zip archive contains multiple game profiles (" + prefixes.size() + "). Zip a single game folder.");
         }
 
         if (!stageDir.isDirectory() && !stageDir.mkdirs()) {
@@ -458,6 +525,8 @@ public final class ProfileOverride {
         }
         String canonTop = stageDir.getCanonicalPath() + File.separator;
         byte[] buf = new byte[1 << 16];
+        long extractedBytes = 0;
+        int extractedFiles = 0;
         try (ZipInputStream z = new ZipInputStream(new BufferedInputStream(new FileInputStream(zipFile)))) {
             for (ZipEntry e; (e = z.getNextEntry()) != null; ) {
                 String norm = normalizeZipPath(e.getName());
@@ -473,10 +542,19 @@ public final class ProfileOverride {
                 if (e.isDirectory()) {
                     dst.mkdirs();
                 } else {
+                    if (++extractedFiles > MAX_EXTRACTED_FILES) {
+                        throw new IOException("Profile zip exceeds maximum file count (" + MAX_EXTRACTED_FILES + ").");
+                    }
                     File parent = dst.getParentFile();
                     if (parent != null && !parent.isDirectory()) parent.mkdirs();
                     try (FileOutputStream out = new FileOutputStream(dst)) {
-                        for (int n; (n = z.read(buf)) > 0; ) out.write(buf, 0, n);
+                        for (int n; (n = z.read(buf)) > 0; ) {
+                            extractedBytes += n;
+                            if (extractedBytes > MAX_EXTRACTED_BYTES) {
+                                throw new IOException("Profile zip exceeds 256 MB uncompressed size limit.");
+                            }
+                            out.write(buf, 0, n);
+                        }
                     }
                 }
             }
@@ -1167,9 +1245,14 @@ public final class ProfileOverride {
         File parent = dest.getParentFile();
         if (parent != null && !parent.isDirectory()) parent.mkdirs();
         File tmp = new File(parent, dest.getName() + ".tmp");
-        try (FileOutputStream out = new FileOutputStream(tmp)) {
-            out.write(content.getBytes(StandardCharsets.UTF_8));
+        try {
+            try (FileOutputStream out = new FileOutputStream(tmp)) {
+                out.write(content.getBytes(StandardCharsets.UTF_8));
+            }
+            Files.move(tmp.toPath(), dest.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) {
+            tmp.delete();
+            throw e;
         }
-        Files.move(tmp.toPath(), dest.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
     }
 }
