@@ -1,8 +1,5 @@
 package dev.nxnative.android;
 
-import org.json.JSONArray;
-import org.json.JSONObject;
-
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
@@ -18,6 +15,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -406,16 +404,18 @@ public final class SetupValidator {
         List<ProbeEntry> out = new ArrayList<>();
         if (json == null || json.trim().isEmpty()) return out;
         try {
-            JSONArray arr = new JSONArray(json);
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject o = arr.optJSONObject(i);
-                if (o == null) continue;
-                String tid = o.optString("title_id", "");
-                String aid = o.optString("app_id", "");
-                int kind = o.optInt("kind", -1);
-                long ver = o.optLong("version", 0L);
-                String name = o.optString("name", "");
-                String pub = o.optString("publisher", "");
+            Object parsed = Json.parse(json);
+            if (!(parsed instanceof List<?>)) return Collections.emptyList();
+            List<?> arr = (List<?>) parsed;
+            for (Object item : arr) {
+                if (!(item instanceof Map<?, ?>)) continue;
+                Map<?, ?> o = (Map<?, ?>) item;
+                String tid = jsonStr(o, "title_id");
+                String aid = jsonStr(o, "app_id");
+                int kind = (int) jsonLong(o, "kind", -1L);
+                long ver = jsonLong(o, "version", 0L);
+                String name = jsonStr(o, "name");
+                String pub = jsonStr(o, "publisher");
                 if (kind < 0 || normalizeId(tid).isEmpty()) continue;
                 out.add(new ProbeEntry(tid, aid, kind, ver, name, pub));
             }
@@ -423,6 +423,24 @@ public final class SetupValidator {
             return Collections.emptyList();
         }
         return out;
+    }
+
+    private static String jsonStr(Map<?, ?> m, String key) {
+        Object v = m.get(key);
+        return v instanceof String ? (String) v : "";
+    }
+
+    private static long jsonLong(Map<?, ?> m, String key, long def) {
+        Object v = m.get(key);
+        if (v instanceof Number) return ((Number) v).longValue();
+        if (v instanceof String) {
+            try {
+                return Long.parseLong(((String) v).trim());
+            } catch (NumberFormatException ignored) {
+                return def;
+            }
+        }
+        return def;
     }
 
     // ---- 5. Game Folder Validation (Profile-Aware) ----
