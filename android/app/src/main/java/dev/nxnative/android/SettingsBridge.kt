@@ -195,6 +195,17 @@ data class UsersSavesSnapshot(
 
 // ---- 7. Game Setup & Files ----
 
+data class StorageCleanupBucket(
+    val id: String,
+    val title: String,
+    val subtitle: String,
+    val confirmNote: String,
+    val bytes: Long,
+    val sizeText: String,
+    val itemCount: Int,
+    val destructive: Boolean = false,
+)
+
 data class SetupFilesSnapshot(
     val titleId: String,
     val gameName: String,
@@ -906,6 +917,167 @@ object SettingsBridge {
                     context.startActivity(Intent.createChooser(send, "Share Build Log"))
                 }
                 Result.success("Build log ready to share.")
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+
+    // ---- Storage & Cache Cleanup (backed by StorageScan with save-folder guards) ----
+
+    private fun storageRoots(context: Context, games: List<Game>): StorageScan.Roots {
+        val r = StorageScan.Roots(
+            AppStorage.root(context),
+            context.filesDir,
+            context.cacheDir,
+            context.noBackupFilesDir,
+        )
+        val ids = LinkedHashSet<String>()
+        for (p in Profile.all()) ids.add(p.titleId)
+        for (g in games) {
+            ids.add(g.titleId)
+            r.save(Folders.save(context, g))
+            r.save(Prefs.oldSaveDefault(File(g.gameDir), g.titleId))
+        }
+        for (id in ids) {
+            val picked = Prefs.folder(context, "save_$id")
+            if (picked != null) r.save(File(picked))
+            r.save(AppStorage.save(context, id))
+        }
+        return r
+    }
+
+    private fun collectStorageItems(
+        context: Context,
+        titleId: String,
+        bucketId: String,
+    ): Pair<StorageScan.Roots, List<StorageScan.Item>> {
+        val games = Game.load(context)
+        val roots = storageRoots(context, games)
+        val tid = titleId.uppercase(Locale.ROOT)
+        val ext = roots.ext
+        val items = ArrayList<StorageScan.Item>()
+
+        fun addSafe(kind: StorageScan.Kind, f: File?, label: String) {
+            if (f == null || !f.exists()) return
+            if (StorageScan.refuse(roots, f) != null) return
+            items.add(StorageScan.Item(kind, f, label, StorageScan.size(f)))
+        }
+
+        when (bucketId) {
+            "logs" -> {
+                val logsDir = ext?.let { File(it, "logs") }
+                logsDir?.listFiles()?.forEach { f ->
+                    val n = f.name
+                    if (n.endsWith(".log") || n.endsWith(StorageScan.DIGEST)) {
+                        addSafe(StorageScan.Kind.OLD_LOGS, f, "logs/$n")
+                    }
+                }
+            }
+            "pipelines" -> {
+                addSafe(StorageScan.Kind.GAME_TEMP, ext?.let { File(it, "temp/$tid") }, "temp/$tid")
+            }
+            "reuse" -> {
+                addSafe(
+                    StorageScan.Kind.BUILD_CACHES,
+                    roots.noBackup?.let { File(it, "reuse/$tid") },
+                    "reuse/$tid",
+                )
+            }
+            "old_shaders" -> {
+                val listed = games.map { StorageScan.Listed(it.titleId, it.gameDir, it.packDir) }
+                val scanned = StorageScan.scan(roots, listed, BuildConfig.NX_DMSH_VK_CHAIN, null)
+                val keepKinds = setOf(
+                    StorageScan.Kind.OLD_SHADERS,
+                    StorageScan.Kind.UNFINISHED,
+                    StorageScan.Kind.DOWNLOADS,
+                    StorageScan.Kind.FILEBACK,
+                )
+                for (it in scanned) {
+                    if (it.kind in keepKinds) items.add(it)
+                }
+            }
+            "shaders" -> {
+                val g = games.firstOrNull { it.titleId.equals(tid, ignoreCase = true) }
+                val packDir = g?.packDir?.let { File(it) } ?: ext?.let { File(it, "packs/$tid") }
+                addSafe(StorageScan.Kind.GAME_DATA, packDir?.let { File(it, "shaders") }, "packs/$tid/shaders")
+            }
+        }
+        return roots to StorageScan.distinct(items)
+    }
+
+    suspend fun loadStorageCleanup(context: Context, titleId: String): List<StorageCleanupBucket> =
+        withContext(Dispatchers.IO) {
+            data class Spec(
+                val id: String,
+                val title: String,
+                val subtitle: String,
+                val confirmNote: String,
+                val destructive: Boolean = false,
+            )
+            val specs = listOf(
+                Spec(
+                    id = "logs",
+                    title = "Run Logs",
+                    subtitle = "All saved game run logs and digests.",
+                    confirmNote = "Deletes all saved run logs and log digests. Saves and game files are untouched.",
+                ),
+                Spec(
+                    id = "pipelines",
+                    title = "Pipeline Cache & Temp",
+                    subtitle = "Vulkan pipeline cache and temporary files for this game.",
+                    confirmNote = "Clears this game's Vulkan pipeline cache and temp folder. Pipelines will rebuild automatically as you play (initial stutter may return briefly).",
+                ),
+                Spec(
+                    id = "reuse",
+                    title = "Build Reuse Cache",
+                    subtitle = "Incremental build cache kept for faster rebuilds after updates or DLC.",
+                    confirmNote = "Clears this game's incremental build reuse cache. Your next Prepare / Build will run from scratch. Refused automatically if a build is active.",
+                ),
+                Spec(
+                    id = "old_shaders",
+                    title = "Old Shaders & Leftovers",
+                    subtitle = "Superseded shader libraries, unfinished downloads, and stale RAM-saver files.",
+                    confirmNote = "Deletes superseded shader versions and temporary download/copy leftovers. Active shaders and saves are untouched.",
+                ),
+                Spec(
+                    id = "shaders",
+                    title = "Compiled Shaders (This Game)",
+                    subtitle = "Current translated shader library in this game's pack.",
+                    confirmNote = "Removes compiled shader libraries for this game. You will need to run Prepare / Build before playing again. Saves are not touched.",
+                    destructive = true,
+                ),
+            )
+            specs.map { s ->
+                val (_, items) = collectStorageItems(context, titleId, s.id)
+                val total = StorageScan.total(items)
+                StorageCleanupBucket(
+                    id = s.id,
+                    title = s.title,
+                    subtitle = s.subtitle,
+                    confirmNote = s.confirmNote,
+                    bytes = total,
+                    sizeText = StorageScan.bytes(total),
+                    itemCount = items.size,
+                    destructive = s.destructive,
+                )
+            }
+        }
+
+    suspend fun clearStorageBucket(context: Context, titleId: String, bucketId: String): Result<String> =
+        withContext(Dispatchers.IO) {
+            try {
+                val (roots, items) = collectStorageItems(context, titleId, bucketId)
+                if (items.isEmpty()) return@withContext Result.success("Already empty.")
+                val res = StorageScan.delete(roots, items)
+                if (res.problems.isNotEmpty()) {
+                    val msg = buildString {
+                        if (res.freed > 0) append("Freed ${StorageScan.bytes(res.freed)}, but: ")
+                        append(res.problems.joinToString("; "))
+                    }
+                    Result.failure(Exception(msg))
+                } else {
+                    Result.success("Freed ${StorageScan.bytes(res.freed)}.")
+                }
             } catch (e: Exception) {
                 Result.failure(e)
             }

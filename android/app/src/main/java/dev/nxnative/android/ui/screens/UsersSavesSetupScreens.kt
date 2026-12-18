@@ -41,6 +41,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.nxnative.android.SaveBackupItem
 import dev.nxnative.android.SettingsBridge
+import dev.nxnative.android.StorageCleanupBucket
 import dev.nxnative.android.ui.theme.LocalPeanutsTheme
 import kotlinx.coroutines.launch
 
@@ -318,6 +320,45 @@ fun GameSetupFilesSettingsScreen(
     var localTick by remember { mutableIntStateOf(0) }
     var statusText by remember { mutableStateOf("") }
     var showResetConfirm by remember { mutableStateOf(false) }
+    var storageBuckets by remember { mutableStateOf<List<StorageCleanupBucket>>(emptyList()) }
+    var storageLoading by remember { mutableStateOf(true) }
+    var storageBusy by remember { mutableStateOf(false) }
+    var pendingClearBucket by remember { mutableStateOf<StorageCleanupBucket?>(null) }
+
+    LaunchedEffect(titleId, refreshTick, localTick) {
+        storageLoading = true
+        storageBuckets = SettingsBridge.loadStorageCleanup(context, titleId)
+        storageLoading = false
+    }
+
+    pendingClearBucket?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingClearBucket = null },
+            title = { Text("Clear ${target.title}?") },
+            text = { Text("${target.confirmNote}\n\nSize: ${target.sizeText}") },
+            confirmButton = {
+                TextButton(
+                    enabled = !storageBusy,
+                    onClick = {
+                        pendingClearBucket = null
+                        storageBusy = true
+                        scope.launch {
+                            val r = SettingsBridge.clearStorageBucket(context, titleId, target.id)
+                            statusText = r.fold(
+                                onSuccess = { "${target.title}: $it" },
+                                onFailure = { it.message ?: "Could not clear ${target.title}." },
+                            )
+                            storageBusy = false
+                            localTick++
+                        }
+                    },
+                ) { Text("Clear", color = tokens.colors.statusError) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingClearBucket = null }) { Text("Cancel") }
+            },
+        )
+    }
 
     val snap = remember(titleId, refreshTick, localTick) {
         SettingsBridge.loadSetupFiles(context, titleId)
@@ -456,6 +497,56 @@ fun GameSetupFilesSettingsScreen(
                         }
                         TextButton(onClick = { SettingsBridge.setExtraEnv(context, titleId, envDraft); statusText = "Extra environment saved."; localTick++ }) {
                             Text("Save")
+                        }
+                    }
+                }
+            }
+
+            item {
+                UsSectionCard(title = "Storage & Cleanup") {
+                    if (storageLoading && storageBuckets.isEmpty()) {
+                        Text(
+                            "Scanning caches and logs…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.colors.textSecondary,
+                        )
+                    } else {
+                        storageBuckets.forEachIndexed { idx, bucket ->
+                            if (idx > 0) {
+                                HorizontalDivider(color = tokens.colors.borderSubtle.copy(alpha = 0.5f))
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${bucket.title} · ${bucket.sizeText}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = tokens.colors.textPrimary,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                    Text(
+                                        text = bucket.subtitle,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = tokens.colors.textSecondary,
+                                    )
+                                }
+                                OutlinedButton(
+                                    enabled = !storageBusy && bucket.itemCount > 0,
+                                    onClick = { pendingClearBucket = bucket },
+                                ) {
+                                    Text(
+                                        "Clear",
+                                        color = if (bucket.destructive && bucket.itemCount > 0) {
+                                            tokens.colors.statusError
+                                        } else {
+                                            Color.Unspecified
+                                        },
+                                    )
+                                }
+                            }
                         }
                     }
                 }
