@@ -99,6 +99,7 @@ final class Overlay {
     private float headroom = Float.NaN, batTemp = Float.NaN, powerWatts = Float.NaN;
     private boolean charging;
     private volatile float socTempC = Float.NaN;
+    private List<File> socZones;
     private final float[] ftRing = new float[60];
     private int ftIdx, ftCount;
     private String cachedDriverLabel;
@@ -126,23 +127,49 @@ final class Overlay {
     }
 
 
+    private static String readText(File f) {
+        try { return new String(Files.readAllBytes(f.toPath()), StandardCharsets.US_ASCII).trim(); }
+        catch (IOException | RuntimeException e) { return null; }
+    }
+
+    private static float parseZoneTempC(File vf) {
+        long raw = readLong(vf);
+        if (raw <= 0) return Float.NaN;
+        float c = raw > 1000 ? raw / 1000f : (raw > 150 ? raw / 10f : (float) raw);
+        return (c > 15f && c < 130f) ? c : Float.NaN;
+    }
+
+    private static List<File> discoverSocZones() {
+        List<File> primary = new ArrayList<>();
+        List<File> fallback = new ArrayList<>();
+        File[] zones = new File("/sys/class/thermal").listFiles((d, n) -> n.startsWith("thermal_zone"));
+        if (zones == null) return primary;
+        for (File z : zones) {
+            File tf = new File(z, "type"), vf = new File(z, "temp");
+            if (!tf.isFile() || !vf.isFile()) continue;
+            String rawType = readText(tf);
+            if (rawType == null) continue;
+            String type = rawType.toLowerCase(Locale.ROOT);
+            if (type.contains("trip")) continue;
+            String mode = readText(new File(z, "mode"));
+            if (mode != null && mode.toLowerCase(Locale.ROOT).startsWith("disabled")) continue;
+            boolean isPrimary = type.startsWith("cpu") || type.startsWith("gpu");
+            boolean isFallback = !isPrimary && (type.contains("soc") || type.contains("tsens") || type.contains("gpuss"));
+            if (!isPrimary && !isFallback) continue;
+            if (Float.isNaN(parseZoneTempC(vf))) continue;
+            if (isPrimary) primary.add(vf);
+            else fallback.add(vf);
+        }
+        return !primary.isEmpty() ? primary : fallback;
+    }
+
     private void readSocTemp() {
+        if (socZones == null) socZones = discoverSocZones();
         float hottest = Float.NaN;
-        try {
-            File[] zones = new File("/sys/class/thermal").listFiles((d, n) -> n.startsWith("thermal_zone"));
-            if (zones != null) {
-                for (File z : zones) {
-                    File tf = new File(z, "type"), vf = new File(z, "temp");
-                    if (!tf.isFile() || !vf.isFile()) continue;
-                    String type = new String(Files.readAllBytes(tf.toPath()), StandardCharsets.US_ASCII).trim().toLowerCase(Locale.ROOT);
-                    if (!(type.contains("cpu") || type.contains("gpu") || type.contains("soc") || type.contains("tsens") || type.contains("gpuss"))) continue;
-                    long raw = readLong(vf);
-                    if (raw <= 0) continue;
-                    float c = raw > 1000 ? raw / 1000f : (raw > 150 ? raw / 10f : (float) raw);
-                    if (c > 15f && c < 130f && (Float.isNaN(hottest) || c > hottest)) hottest = c;
-                }
-            }
-        } catch (IOException | RuntimeException ignored) {}
+        for (File vf : socZones) {
+            float c = parseZoneTempC(vf);
+            if (!Float.isNaN(c) && (Float.isNaN(hottest) || c > hottest)) hottest = c;
+        }
         socTempC = hottest;
     }
 

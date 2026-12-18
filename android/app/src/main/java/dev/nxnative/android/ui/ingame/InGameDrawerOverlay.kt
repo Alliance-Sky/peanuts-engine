@@ -464,7 +464,7 @@ private fun PerfTabContent(
                 FilterChip(
                     selected = snap.dockedMode,
                     onClick = {
-                        InGameBridge.setConsoleModeLive(true)
+                        InGameBridge.setConsoleModeLive(context, snap.titleId, true)
                         onChanged()
                     },
                     label = { Text("Docked") },
@@ -476,7 +476,7 @@ private fun PerfTabContent(
                 FilterChip(
                     selected = !snap.dockedMode,
                     onClick = {
-                        InGameBridge.setConsoleModeLive(false)
+                        InGameBridge.setConsoleModeLive(context, snap.titleId, false)
                         onChanged()
                     },
                     label = { Text("Handheld") },

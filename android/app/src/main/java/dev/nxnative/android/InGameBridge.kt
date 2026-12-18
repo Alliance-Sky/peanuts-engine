@@ -156,6 +156,9 @@ object InGameBridge {
     val AMIIBO_WHEN_LABELS = listOf("Suggest", "Highlight", "Auto-open")
 
     @Volatile
+    private var liveDockedTitleId: String? = null
+
+    @Volatile
     private var liveDockedState: Boolean? = null
 
     @Volatile
@@ -231,7 +234,14 @@ object InGameBridge {
             )
         }
 
-        val dockedDefault = liveDockedState ?: !Profile.kitHandheld(tid)
+        val canToggleConsoleMode = ScreenMode.fixed(tid) == null || (prof != null && prof.resolutionLive())
+        val dockedDefault = if (liveDockedTitleId == tid && liveDockedState != null) {
+            liveDockedState!!
+        } else if (ScreenMode.fixed(tid) == null) {
+            ScreenMode.mode(context, tid) == 0
+        } else {
+            !Profile.kitHandheld(tid)
+        }
 
         return InGameSnapshot(
             titleId = tid,
@@ -245,7 +255,7 @@ object InGameBridge {
             hold60 = Prefs.hold60(context, tid),
             supportsDecouple = Prefs.paced(tid),
             decouple = Prefs.decouple(context, tid),
-            supportsLiveConsoleMode = prof != null && prof.resolutionLive(),
+            supportsLiveConsoleMode = canToggleConsoleMode,
             dockedMode = dockedDefault,
             lsfgReady = lsfgReady,
             lsfgEnabled = fgEnabled,
@@ -319,9 +329,19 @@ object InGameBridge {
         runCatching { Native.decoupleSet(on) }
     }
 
-    fun setConsoleModeLive(docked: Boolean): Boolean {
+    fun setConsoleModeLive(context: Context, titleId: String, docked: Boolean): Boolean {
+        val saved = ScreenMode.fixed(titleId) == null
+        if (saved) {
+            ScreenMode.set(context, titleId, if (docked) 0 else 1)
+        }
         val ok = runCatching { Native.graphicsModeSet(-1, if (docked) 1 else 0) }.getOrDefault(false)
-        if (ok) liveDockedState = docked
+        if (ok || saved) {
+            liveDockedTitleId = titleId
+            liveDockedState = docked
+        }
+        if (!ok && saved) {
+            runCatching { Native.note("Console mode: applies at the next start") }
+        }
         return ok
     }
 
