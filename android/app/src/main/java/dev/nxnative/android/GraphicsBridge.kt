@@ -138,12 +138,16 @@ object GraphicsBridge {
         "Weab-chan/freedreno_turnip-CI",
         "crueter/GameHub-8Elite-Drivers",
         "StevenMXZ/Adreno-Tools-Drivers",
+        "JimVulkan/mali-panvk",
+        "faux123/panvk-faux123-driver-rp4pro",
     )
 
     fun repoDisplayName(repo: String): String = when (repo) {
         "Alliance-Sky/turnip-peanuts-native" -> "Peanuts Turnip"
         "MrPurple666/purple-turnip" -> "MrPurple"
         "crueter/GameHub-8Elite-Drivers" -> "8 Elite (crueter)"
+        "JimVulkan/mali-panvk" -> "PanVK for Mali"
+        "faux123/panvk-faux123-driver-rp4pro" -> "PanVK faux123"
         else -> repo.substringBefore("/")
     }
 

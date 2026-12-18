@@ -1009,8 +1009,14 @@ public final class GameActivity extends androidx.activity.ComponentActivity impl
             // PEANUTS: Android 12 (API 31/32): the app runs there, games need Android 13 (Readiness's android.sdk row fails only below 33): said plainly, in place of the rest
             boolean android12 = Build.VERSION.SDK_INT < 33 && Readiness.failed(fails, "android.sdk");
             if (android12) m.append(android12Note(custom));   // PEANUTS
-            else if (placed && drv == null && !custom) m.append(".\n\nThis GPU's own driver has no placed memory maps, so nothing is drawn: the screen stays black while the game runs. "
-                    + "The custom drivers the app can install are for Adreno GPUs only, so this phone cannot draw the game yet.");
+            else if (placed && drv == null && !custom) {
+                boolean arm = false;
+                try { String v = f.get("gpu.vendor"); arm = v != null && !v.isEmpty() && Long.decode(v.trim()) == 0x13b5L; } catch (NumberFormatException ignored) {}
+                m.append(".\n\nThis GPU's own driver has no placed memory maps, so nothing is drawn unless a fallback alias or custom driver provides them. ");
+                m.append(arm
+                        ? "You can install a PanVK driver (PanVK for Mali or PanVK faux123) in Graphics › GPU Driver."
+                        : "The custom drivers the app can install are for Adreno and Arm Mali GPUs only, so this phone cannot draw the game yet.");
+            }
             else if (placed) m.append(".\n\nWith this GPU driver (").append(drv == null ? "System" : drv.label()).append(") nothing is drawn: the screen stays black while the game runs. ")
                     .append(drv == null ? "Pick a custom driver that has placed memory maps" : "Pick System (the phone's own driver)")
                     .append(" in Settings › GPU driver, or in this game's Game settings.");

@@ -855,7 +855,7 @@ fun GpuDriverSettingsScreen(
                 // Online GPU Driver Downloader Card
                 GfxSectionCard(title = "Download GPU Driver (Online)") {
                     Text(
-                        "Fetch latest Turnip / Adreno driver releases directly from GitHub.",
+                        "Fetch latest Turnip (Adreno) and PanVK (Mali) driver releases directly from GitHub.",
                         style = MaterialTheme.typography.bodySmall,
                         color = tokens.colors.textSecondary,
                     )
