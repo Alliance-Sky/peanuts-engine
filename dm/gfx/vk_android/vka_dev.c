@@ -1251,8 +1251,10 @@ static int cmp_u64(const void *a, const void *b) { uint64_t x = *(const uint64_t
 static int g_kg_host;   // KGSL host DCVS: only "highest" (1) or default governor (0)   // PEANUTS: #506
 static int floor_auto(int top, uint64_t f) {
     double mtl_gpu_ms(uint64_t f);   // PEANUTS: GPU busy time for host-DCVS headroom check
+    int host_bin = !V.perf_hint && g_kg_host;
     static int cur = -1; static uint64_t last_f, changed_f;
-    if (cur < 0 || cur > top) cur = top;
+    if (cur < 0) cur = host_bin ? 0 : top;
+    if (cur > top) cur = top;
     if (f == last_f) return cur;
     last_f = f;
     uint64_t v[30], gv[30]; int n = 0, ng = 0;   // PEANUTS: collect GPU busy alongside frame span
@@ -1295,7 +1297,6 @@ static int floor_auto(int top, uint64_t f) {
         g_floor_frames[0]++;
         return 0;
     }
-    int host_bin = !V.perf_hint && g_kg_host;
     double hi = VKA_ENVF("DM_VK_GPU_FLOOR_HI", host_bin ? 1.0 : 2.0);
     double lo_env = VKA_ENVF("DM_VK_GPU_FLOOR_LO", -1.0), lo = lo_env >= 0.0 ? lo_env : 5.0;
     int step = host_bin ? top : 25;

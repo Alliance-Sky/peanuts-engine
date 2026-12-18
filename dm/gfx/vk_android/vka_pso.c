@@ -2222,8 +2222,9 @@ static void pg_open(void) {
     (void)!pwrite(g_pg_fd, &f, sizeof f, 0);
 }
 static void *pp_main(void *a) {
-    int me = (int)(intptr_t)a; char nm[16]; snprintf(nm, sizeof nm, "vk-psoprep%d", me); pthread_setname_np(pthread_self(), nm); vka_fp_host("vk-psoprep");
+    int me = (int)(intptr_t)a; char nm[16]; snprintf(nm, sizeof nm, "vk-psoprep%d", me); pthread_setname_np(pthread_self(), nm); setpriority(PRIO_PROCESS, 0, 10); vka_fp_host("vk-psoprep");
     for (;;) {
+        while (me > 0 && atomic_load(&g_pp_next) < g_pp_total && !atomic_load(&g_pp_skip) && !atomic_load(&g_pg_lowmem) && (vka_thermal_status() >= 2 || vka_thermal_headroom() >= 0.75f)) usleep(250000);
         uint32_t i = atomic_fetch_add(&g_pp_next, 1);
         if (i < g_pp_total && !atomic_load(&g_pp_skip) && !atomic_load(&g_pg_lowmem) && vkpg_low_mem(mem_avail_mb(), g_pg_floor)) {
             if (!atomic_exchange(&g_pg_lowmem, 1)) VLOG("preparing shaders: MemAvailable %llu MiB, under %llu MiB (DM_VK_PSO_PREP_MIN_AVAIL_MB): stopped before program %u; the rest is prepared at the next start", (unsigned long long)mem_avail_mb(), (unsigned long long)g_pg_floor, i);
@@ -2257,7 +2258,7 @@ static void pp_prepare(void) {
     g_pp_total = (uint32_t)(g_npairs - g_pp_base_pairs) + (uint32_t)(g_nlearn - g_pp_base_learn);
     if (!g_pp_total) return;
     pg_open();
-    int nt = VKA_ENV("DM_VK_PSO_PREP_THREADS", 4); nt = nt < 1 ? 1 : nt > PP_MAXT ? PP_MAXT : nt;
+    int nt = VKA_ENV("DM_VK_PSO_PREP_THREADS", 2); nt = nt < 1 ? 1 : nt > PP_MAXT ? PP_MAXT : nt;
     uint64_t t0 = now_ns(), last = t0;
     VLOG("preparing shaders: the shader parts of %u programs (%u of the profile, %u set by the game in earlier runs) on %d threads, before the game starts", g_pp_total,
          (unsigned)(g_npairs - g_pp_base_pairs), (unsigned)(g_nlearn - g_pp_base_learn), nt);
