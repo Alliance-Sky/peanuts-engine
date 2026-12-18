@@ -203,7 +203,7 @@ void vka_img_barrier(VkCommandBuffer cb, VkImage img, VkImageAspectFlags aspect,
 }
 
 // ---------- Images by serial ----------
-typedef struct view_ent { struct view_ent *next; VkImageView v; VkFormat f; VkImageViewType t; VkImageAspectFlags asp; uint32_t l0, nl, a0, na; VkComponentMapping swz; } view_ent;
+typedef struct view_ent { struct view_ent *next; VkImageView v; VkFormat f; VkImageViewType t; VkImageAspectFlags asp; uint32_t l0, nl, a0, na; VkComponentMapping swz; uint8_t rt_used; } view_ent;
 #define VKA_SMAP_IM vka_img
 #include "vka_smap.h"
 static vksm g_smap;   // (under g_tmu) texture serial -> image; the entry's im NULL = a texture that has no image (format refused)
@@ -313,13 +313,31 @@ static int cpuw_take(uint64_t s, int add) {   // add: insert; else: remove and s
     return vksm_del(&g_cpuw, s);
 }
 
+// Arm Erratum 3786926: Mali's vkCmdBeginRendering caches attachment state keyed by VkImageView handle and hits
+// stale state when a destroyed RT view handle is recycled.
+// DM_VK_MALI_KEEP_RTVIEW (live; default 1 on Arm Mali, 0 elsewhere): 0 = destroy all views, 1 = retain RT views, 2 = retain all views.
+static void views_destroy(view_ent *views) {
+    int keep = VKA_ENV("DM_VK_MALI_KEEP_RTVIEW", V.driver_id == VK_DRIVER_ID_ARM_PROPRIETARY ? 1 : 0);
+    static _Atomic uint64_t kept;
+    for (view_ent *v = views, *n; v; v = n) {
+        n = v->next;
+        if (keep >= 2 || (keep == 1 && v->rt_used)) {
+            uint64_t k = atomic_fetch_add_explicit(&kept, 1, memory_order_relaxed) + 1;
+            if (k == 1 || (k >= 64 && (k & (k - 1)) == 0))
+                VLOG("DM_VK_MALI_KEEP_RTVIEW: retained %llu render-target VkImageView(s) (Arm Erratum 3786926)", (unsigned long long)k);
+        } else {
+            vk.vkDestroyImageView(V.dev, v->v, NULL);
+        }
+        free(v);
+    }
+}
 static void img_destroy(void *arg) {
     vka_img *im = arg;
     if (im->par) {   // a level child: its views only (the image and its memory are its parent's)
-        for (view_ent *v = im->views, *n; v; v = n) { n = v->next; vk.vkDestroyImageView(V.dev, v->v, NULL); free(v); }
+        views_destroy(im->views);
         free(im->snap); free(im); return; }
     if (im->zold) { img_destroy(im->zold); im->zold = NULL; }   // (the zero-shared image it left: no holder is left either)
-    for (view_ent *v = im->views, *n; v; v = n) { n = v->next; vk.vkDestroyImageView(V.dev, v->v, NULL); free(v); }
+    views_destroy(im->views);
     if (im->rs) { vks_free(im->rs); vks_va_give(im->va); }   // (its binds dropped or run first)
     if (im->img) vk.vkDestroyImage(V.dev, im->img, NULL);
     vka_imem_free(&im->m);   // after the image: its run or allocation (vka_after: the GPU is done with it)
@@ -702,12 +720,21 @@ static vka_img *img_create_(const tex_t *t, const vka_fmt *f, uint32_t base, int
     int rawv = 0;
     if (nfl > 1 && f->kind <= 2 && rawview_on())
         for (int k = 0; k < nfl; k++) { VkFormat x = (VkFormat)fls[k]; if (x != f->vk && x != srgb_twin(f->vk) && x != raw_unorm_twin(f->vk) && srgb_twin(x) != f->vk) rawv = 1; }
+    // Mali r44p1 AFBC desync on 10-bit packed (A2B10G10R10) and cross-layout mutable images in VK_IMAGE_LAYOUT_GENERAL.
+    // DM_VK_MALI_NO_AFBC (live for new images): 0 = off, 1 = 10-bit packed + cross-layout mutable (default on Arm Mali), 2 = all uncompressed images.
+    int no_afbc_mode = V.comp_ctl ? VKA_ENV("DM_VK_MALI_NO_AFBC", V.driver_id == VK_DRIVER_ID_ARM_PROPRIETARY ? 1 : 0) : 0;
+    int is_10bit = f->vk == VK_FORMAT_A2B10G10R10_UNORM_PACK32 || f->vk == VK_FORMAT_A2B10G10R10_SNORM_PACK32 ||
+                   f->vk == VK_FORMAT_A2B10G10R10_UINT_PACK32 || f->vk == VK_FORMAT_A2B10G10R10_SINT_PACK32 ||
+                   f->vk == VK_FORMAT_A2R10G10B10_UNORM_PACK32 || f->vk == VK_FORMAT_A2R10G10B10_SNORM_PACK32 ||
+                   f->vk == VK_FORMAT_A2R10G10B10_UINT_PACK32 || f->vk == VK_FORMAT_A2R10G10B10_SINT_PACK32;
+    int no_afbc = no_afbc_mode > 0 && !compressed(f) && (no_afbc_mode >= 2 || is_10bit || im->fl.nx > 0 || im->fl.any);
+    int disable_comp = no_afbc || (rawv && V.comp_ctl);
     if (rawv && V.comp_ctl) {   // (the GPU cost to compare with DM_VK_UBWC_RAWVIEW=0: how many images go without UBWC, the first ones and then at each power of two)
         static _Atomic unsigned n_unc; unsigned c = atomic_fetch_add(&n_unc, 1) + 1;
         if (c <= 8 || !(c & (c - 1))) VLOG("UBWC_RAWVIEW: a %ux%u image of format %d made uncompressed (its view list holds another texel layout); %u so far", im->w, im->h, (int)f->vk, c);
     }
     VkImageCompressionControlEXT icc = {VK_STRUCTURE_TYPE_IMAGE_COMPRESSION_CONTROL_EXT, .flags = VK_IMAGE_COMPRESSION_DISABLED_EXT};
-    VkImageFormatListCreateInfo fli = {VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO, .pNext = rawv && V.comp_ctl ? &icc : NULL, .viewFormatCount = (uint32_t)nfl, .pViewFormats = (const VkFormat *)fls};
+    VkImageFormatListCreateInfo fli = {VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO, .pNext = disable_comp ? &icc : NULL, .viewFormatCount = (uint32_t)nfl, .pViewFormats = (const VkFormat *)fls};
     VkImageCreateFlags fl = nfl || im->fl.any ? VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT : 0;
     // A texture with image intent whose own format has no storage use (RGB9E5, R11G11B10 on some drivers) but a listed view format has (R32_UINT): storage use through
     // that view (EXTENDED_USAGE); views in formats without it leave storage out (vka_view)
@@ -752,15 +779,15 @@ static vka_img *img_create_(const tex_t *t, const vka_fmt *f, uint32_t base, int
     int fcand = !zs && !res && !g_rswant && !tbuf && !is_vid && f->kind <= 2 && V.comp_ctl && ifam_on() && g_ifam.n && im->levels == 1 && im->layers == 1 && im->samples == 1 && !base && ifam_shape(t)
                 && vkif_family(&g_ifam, (uint64_t)(uintptr_t)t->pool, t->off, d->format, im->w, im->h, &flw, &flh);
     VkImageCompressionControlEXT ficc = {VK_STRUCTURE_TYPE_IMAGE_COMPRESSION_CONTROL_EXT, .flags = VK_IMAGE_COMPRESSION_DISABLED_EXT};
-    if (fcand && !(rawv && V.comp_ctl)) fli.pNext = &ficc;   // (a raw-view image is uncompressed already: icc)
+    if (fcand && !disable_comp) fli.pNext = &ficc;   // (a raw-view or no-AFBC image is uncompressed already: icc)
     VkImageFormatProperties ip;
     for (int k = 0; k < 3 && vk.vkGetPhysicalDeviceImageFormatProperties(V.pd, f->vk, it, VK_IMAGE_TILING_OPTIMAL, u, fl, &ip); k++)
         u &= k == 0 ? ~(VkImageUsageFlags)VK_IMAGE_USAGE_STORAGE_BIT : ~(VkImageUsageFlags)(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT);
     im->usage = u; im->cflags = fl; im->nvf = (uint32_t)nfl; memcpy(im->vf, fls, sizeof im->vf);   // (fls: 2 + VKFL_MAX entries, as vf)
-    VkImageCreateInfo ci = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .pNext = nfl ? &fli : fcand ? (const void *)&ficc : NULL, .flags = fl, .imageType = it, .format = f->vk, .extent = {im->w, im->h, im->depth}, .mipLevels = im->levels,
+    VkImageCreateInfo ci = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .pNext = nfl ? (const void *)&fli : disable_comp ? (const void *)&icc : fcand ? (const void *)&ficc : NULL, .flags = fl, .imageType = it, .format = f->vk, .extent = {im->w, im->h, im->depth}, .mipLevels = im->levels,
         .arrayLayers = im->layers, .samples = (VkSampleCountFlagBits)im->samples, .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = u, .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED};
     VkResult r = vk.vkCreateImage(V.dev, &ci, NULL, &im->img);
-    if (r && fcand) { fcand = 0; fli.pNext = rawv && V.comp_ctl ? &icc : NULL; ci.pNext = nfl ? &fli : NULL; r = vk.vkCreateImage(V.dev, &ci, NULL, &im->img); }   // (uncompressed refused: no family, as before)
+    if (r && fcand) { fcand = 0; fli.pNext = disable_comp ? &icc : NULL; ci.pNext = nfl ? (const void *)&fli : disable_comp ? (const void *)&icc : NULL; r = vk.vkCreateImage(V.dev, &ci, NULL, &im->img); }   // (uncompressed refused: no family, as before)
     if (r && res) { VRED_ONCE("sparse residency image of serial %llu: vkCreateImage %d: dense images instead", (unsigned long long)t->serial, r); *why = 2; free(im); return NULL; }
     if (r) { VRED("texture serial %llu %ux%ux%u format %#x (VkFormat %d) levels %u layers %u samples %u: vkCreateImage %d", (unsigned long long)t->serial, im->w, im->h, im->depth, d->format, f->vk, im->levels, im->layers, im->samples, r); free(im); return NULL; }
     VkMemoryRequirements mr; vk.vkGetImageMemoryRequirements(V.dev, im->img, &mr);
@@ -2806,7 +2833,7 @@ void vka_tex_drop_pool(const void *pool) {
 }
 
 // PEANUTS: report the format actually bound after format-list fallback; neither the registration nor the shader's requested class is sufficient to choose a sampler.
-static VkImageView image_view_locked(vka_img *im, VkFormat fmt, VkImageViewType type, VkImageAspectFlags asp, uint32_t level, uint32_t nlevels, uint32_t layer, uint32_t nlayers, const VkComponentMapping *swz, int strict, VkFormat *actual) {
+static VkImageView image_view_locked(vka_img *im, VkFormat fmt, VkImageViewType type, VkImageAspectFlags asp, uint32_t level, uint32_t nlevels, uint32_t layer, uint32_t nlayers, const VkComponentMapping *swz, int strict, VkFormat *actual, int rt) {
     VkComponentMapping id = {0}; if (!swz) swz = &id;
     int listed = img_lists(im, fmt) || fmt == raw_unorm_twin(im->f.vk);
     if (!listed) {   // a format outside the image's format list (img_create): its own format instead; the pair is learned for the images made from now on (Learned view formats)
@@ -2827,6 +2854,7 @@ static VkImageView image_view_locked(vka_img *im, VkFormat fmt, VkImageViewType 
     for (view_ent **pv = &VIEWS(im), *v; (v = *pv); pv = &v->next)
         if (v->f == fmt && v->t == type && v->asp == asp && v->l0 == level && v->nl == nlevels && v->a0 == layer && v->na == nlayers && !memcmp(&v->swz, swz, sizeof *swz)) {
             if (pv != &VIEWS(im)) { *pv = v->next; v->next = VIEWS(im); VIEWS(im) = v; }
+            if (rt) v->rt_used = 1;
             return v->v; }
     // A view in a format without storage use (an sRGB twin, or the image's own format when its storage use comes through a listed format: EXTENDED_USAGE, img_create)
     // leaves storage out; a view in another format that has it (R32_UINT over RGB9E5, R11G11B10 or RGBA8, bound as a shader image) keeps it (vka_fmtlist.h vkfl_view_usage)
@@ -2835,17 +2863,23 @@ static VkImageView image_view_locked(vka_img *im, VkFormat fmt, VkImageViewType 
     VkImageViewCreateInfo ci = {VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .pNext = vu.usage != im->usage ? &vu : NULL, .image = im->img, .viewType = type, .format = fmt, .components = *swz, .subresourceRange = {asp, level, nlevels, layer, nlayers}};
     VkImageView view = VK_NULL_HANDLE; VkResult r = vk.vkCreateImageView(V.dev, &ci, NULL, &view);
     if (r) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("image view of serial %llu format %d type %d levels %u+%u layers %u+%u: %d", (unsigned long long)im->serial, fmt, type, level, nlevels, layer, nlayers, r); }
-    else { view_ent *v = malloc(sizeof *v); if (v) { *v = (view_ent){VIEWS(im), view, fmt, type, asp, level, nlevels, layer, nlayers, *swz}; VIEWS(im) = v; } else { vk.vkDestroyImageView(V.dev, view, NULL); view = VK_NULL_HANDLE; } }
+    else { view_ent *v = malloc(sizeof *v); if (v) { *v = (view_ent){VIEWS(im), view, fmt, type, asp, level, nlevels, layer, nlayers, *swz, (uint8_t)(rt != 0)}; VIEWS(im) = v; } else { vk.vkDestroyImageView(V.dev, view, NULL); view = VK_NULL_HANDLE; } }
     return view;
 }
 static VkImageView image_view(vka_img *im, VkFormat fmt, VkImageViewType type, VkImageAspectFlags asp, uint32_t level, uint32_t nlevels, uint32_t layer, uint32_t nlayers, const VkComponentMapping *swz, int strict, VkFormat *actual) {
     pthread_mutex_lock(&g_tmu);
-    VkImageView view = image_view_locked(im, fmt, type, asp, level, nlevels, layer, nlayers, swz, strict, actual);
+    VkImageView view = image_view_locked(im, fmt, type, asp, level, nlevels, layer, nlayers, swz, strict, actual, 0);
     pthread_mutex_unlock(&g_tmu);
     return view;
 }
 VkImageView vka_view(vka_img *im, VkFormat fmt, VkImageViewType type, VkImageAspectFlags asp, uint32_t level, uint32_t nlevels, uint32_t layer, uint32_t nlayers, const VkComponentMapping *swz) {
     return image_view(im, fmt, type, asp, level, nlevels, layer, nlayers, swz, 0, NULL);   // PEANUTS
+}
+VkImageView vka_rt_view(vka_img *im, VkFormat fmt, VkImageViewType type, VkImageAspectFlags asp, uint32_t level, uint32_t nlevels, uint32_t layer, uint32_t nlayers, const VkComponentMapping *swz) {
+    pthread_mutex_lock(&g_tmu);
+    VkImageView view = image_view_locked(im, fmt, type, asp, level, nlevels, layer, nlayers, swz, 0, NULL, 1);
+    pthread_mutex_unlock(&g_tmu);
+    return view;
 }
 
 // Guest storage → image: every level and layer deswizzled (block-linear) or copied by rows (LINEAR, pitch d.stride) into scratch memory, then one copy per piece
@@ -4112,7 +4146,7 @@ static VkImageView view_of_locked(const treg_ent *e, vka_img *im, int vt_want, i
     } else if (vt == VK_IMAGE_VIEW_TYPE_1D || vt == VK_IMAGE_VIEW_TYPE_2D) na = 1;
     else if (vt == VK_IMAGE_VIEW_TYPE_3D) { a0 = 0; na = 1; }
     VkImageAspectFlags asp = im->aspect == VK_IMAGE_ASPECT_COLOR_BIT ? VK_IMAGE_ASPECT_COLOR_BIT : e->t.stencil || (v && v->set_dsmode && v->dsmode) ? VK_IMAGE_ASPECT_STENCIL_BIT : im->aspect & VK_IMAGE_ASPECT_DEPTH_BIT ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_STENCIL_BIT;
-    return image_view_locked(im, ovr ? ovr : e->img || storage ? f.vk : f.view, vt, asp, l0, nl, a0, na, storage ? NULL : &m, strict, actual);   // PEANUTS
+    return image_view_locked(im, ovr ? ovr : e->img || storage ? f.vk : f.view, vt, asp, l0, nl, a0, na, storage ? NULL : &m, strict, actual, 0);   // PEANUTS
 }
 static VkImageView view_of(const treg_ent *e, vka_img *im, int vt_want, int storage, VkFormat ovr, int strict, VkFormat *actual) {   // PEANUTS
     pthread_mutex_lock(&g_tmu);

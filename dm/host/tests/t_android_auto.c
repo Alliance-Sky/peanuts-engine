@@ -96,11 +96,12 @@ int main(void) {
     CHECK(!val(r, n, "DM_VK_DESC_LOCK"), "512.863: no descriptor lock");
     // PEANUTS end
 
-    // Arm Mali (9) and PanVK (20): TBDR chunking + Mali timeline/hang defaults
+    // Arm Mali (9) and PanVK (20): TBDR chunking + Mali erratum/AFBC/timeline/hang defaults
     n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_ARM, .mesh_ext = 1, .vin_dyn_ext = 1, .prof_one_lane = 1, .prof_prepass_cut = 1, .prof_push_desc_off = 1}, r, 16);
-    CHECK(n == 4 && (v = val(r, n, "DM_VK_CHUNK")) && !strcmp(v, "2000") && (v = val(r, n, "DM_VK_CHUNK_PASS")) && !strcmp(v, "0") &&
-          (v = val(r, n, "DM_VK_HANG_S")) && !strcmp(v, "10") && (v = val(r, n, "DM_VK_TL_HOST")) && !strcmp(v, "1"),
-          "Arm Mali: 4 rules, got %d", n);
+    CHECK(n == 6 && (v = val(r, n, "DM_VK_CHUNK")) && !strcmp(v, "2000") && (v = val(r, n, "DM_VK_CHUNK_PASS")) && !strcmp(v, "0") &&
+          (v = val(r, n, "DM_VK_HANG_S")) && !strcmp(v, "10") && (v = val(r, n, "DM_VK_TL_HOST")) && !strcmp(v, "1") &&
+          (v = val(r, n, "DM_VK_MALI_KEEP_RTVIEW")) && !strcmp(v, "1") && (v = val(r, n, "DM_VK_MALI_NO_AFBC")) && !strcmp(v, "1"),
+          "Arm Mali: 6 rules, got %d", n);
     n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_PANVK, .mesh_ext = 1, .vin_dyn_ext = 1, .prof_one_lane = 1, .prof_prepass_cut = 1, .prof_push_desc_off = 1}, r, 16);
     CHECK(n == 2 && (v = val(r, n, "DM_VK_CHUNK")) && !strcmp(v, "2000") && (v = val(r, n, "DM_VK_CHUNK_PASS")) && !strcmp(v, "0"),
           "PanVK: 2 TBDR rules, got %d", n);

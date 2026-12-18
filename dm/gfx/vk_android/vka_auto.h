@@ -69,6 +69,8 @@ static inline int vka_auto_rules(const vka_auto_in *in, vka_auto_rule *o, int ma
     VKA_AUTO_ADD(m, "DM_VK_CHUNK_PASS", 0, "TBDR avoids mid-pass tile store/load");   // vka_exec.c chunk_check
     VKA_AUTO_ADD(a, "DM_VK_HANG_S", 10, "Mali shader compile headroom");              // vka_dev.c vka_hang_ns
     VKA_AUTO_ADD(a, "DM_VK_TL_HOST", 1, "host-signalled timelines on Mali");          // vka_dev.c tl_host_init
+    VKA_AUTO_ADD(a, "DM_VK_MALI_KEEP_RTVIEW", 1, "Arm Erratum 3786926");              // vka_tex.c views_destroy
+    VKA_AUTO_ADD(a, "DM_VK_MALI_NO_AFBC", 1, "Mali AFBC desync on 10-bit/mutable");   // vka_tex.c img_create
 #undef VKA_AUTO_ADD
     return n;
 }
