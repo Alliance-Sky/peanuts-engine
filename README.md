@@ -1,6 +1,6 @@
 # Peanuts Engine — Switch 1 Standalone Engine & Generic UI (Linux & Android)
 
-A debloated, fork-ready **Linux & Android-only** Nintendo Switch 1 native runtime, config-driven Jetpack Compose single-game launcher UI, and full on-device + Linux PC game build toolchain derived from [Peanuts Native](https://github.com/Alliance-Sky/peanuts-native).
+A debloated, fork-ready **Linux & Android-only** Nintendo Switch 1 native runtime, config-driven Jetpack Compose single-game launcher UI, and full on-device + Linux PC game build toolchain derived from [Peanuts Native](https://github.com/igawa6/peanuts-native).
 
 Non-essential multi-platform bloat (Apple/macOS/iOS, Windows, Nintendo Online, dual-screen companion runtime, local wireless co-op, Mii editor, and pre-bundled per-game profile bloat) has been removed so forks can target any Switch 1 title cleanly by dropping in a game profile (`dm/games/<TITLE_ID>/`) and editing `ui_config.json` + `android/app/gradle.properties`.
 
