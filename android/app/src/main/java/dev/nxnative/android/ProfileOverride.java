@@ -60,6 +60,20 @@ public final class ProfileOverride {
         }
     }
 
+    public static final class SavedProfile {
+        public final String titleId;
+        public final String name;
+        public final boolean active;
+        public final boolean hasCompiledBin;
+
+        public SavedProfile(String titleId, String name, boolean active, boolean hasCompiledBin) {
+            this.titleId = titleId;
+            this.name = name;
+            this.active = active;
+            this.hasCompiledBin = hasCompiledBin;
+        }
+    }
+
     public static void init(File filesDir) {
         if (filesDir == null) return;
         rootDir = new File(filesDir, "peanuts/profile_override");
@@ -236,16 +250,103 @@ public final class ProfileOverride {
         writeUtf8Atomic(stampFile, expected);
     }
 
-    public static synchronized void clear(File filesDir) throws IOException {
+    /** Lists all saved imported profiles under data/<TITLE_ID>/ sorted alphabetically by game name. */
+    public static synchronized List<SavedProfile> listSaved(File filesDir) {
+        init(filesDir);
+        File r = root();
+        if (r == null) return Collections.emptyList();
+        File dataRoot = new File(r, "data");
+        File[] dirs = dataRoot.listFiles();
+        if (dirs == null || dirs.length == 0) return Collections.emptyList();
+        String activeId = activeTitleId();
+        List<SavedProfile> out = new ArrayList<>();
+        for (File d : dirs) {
+            if (!d.isDirectory()) continue;
+            String id = d.getName().toUpperCase(Locale.ROOT);
+            if (!TITLE_ID_EXACT.matcher(id).matches()) continue;
+            File gameTsv = new File(d, "game.tsv");
+            if (!gameTsv.isFile()) continue;
+            String name = id;
+            try {
+                String row = loadOrBuildSavedRow(id, d);
+                List<Profile> parsed = Profile.parse(row);
+                if (!parsed.isEmpty()) name = parsed.get(0).name;
+            } catch (IOException ignored) {}
+            boolean hasBin = new File(d, id + ".profile.bin").isFile() || new File(d, "profile.bin").isFile();
+            out.add(new SavedProfile(id, name, id.equalsIgnoreCase(activeId), hasBin));
+        }
+        out.sort((a, b) -> a.name.compareToIgnoreCase(b.name));
+        return out;
+    }
+
+    /** Activates an already-saved imported profile from data/<TITLE_ID>/. */
+    public static synchronized SavedProfile activate(File filesDir, String titleId) throws IOException {
+        if (titleId == null || !TITLE_ID_EXACT.matcher(titleId.trim()).matches()) {
+            throw new IOException("Invalid Title ID.");
+        }
+        init(filesDir);
+        File r = root();
+        String id = titleId.trim().toUpperCase(Locale.ROOT);
+        File dir = new File(new File(r, "data"), id);
+        if (!dir.isDirectory() || !new File(dir, "game.tsv").isFile()) {
+            throw new IOException("Saved profile not found for " + id + ".");
+        }
+        String row = loadOrBuildSavedRow(id, dir);
+        List<Profile> parsed = Profile.parse(row);
+        if (parsed.isEmpty()) {
+            throw new IOException("Saved profile row failed validation for " + id + ".");
+        }
+        long stamp = System.currentTimeMillis();
+        writeUtf8Atomic(new File(r, "active.id"), id);
+        writeUtf8Atomic(new File(r, "active.row"), row);
+        writeUtf8Atomic(new File(r, "active.stamp"), String.valueOf(stamp));
+        Profile.reload();
+        boolean hasBin = new File(dir, id + ".profile.bin").isFile() || new File(dir, "profile.bin").isFile();
+        return new SavedProfile(id, parsed.get(0).name, true, hasBin);
+    }
+
+    /** Switches back to the APK's built-in default profile without deleting saved imported profiles. */
+    public static synchronized void deactivate(File filesDir) throws IOException {
         init(filesDir);
         File r = root();
         if (r != null && r.exists()) {
-            deleteTree(new File(r, "data"));
             new File(r, "active.id").delete();
             new File(r, "active.row").delete();
             new File(r, "active.stamp").delete();
         }
         Profile.reload();
+    }
+
+    /** Deletes a single saved imported profile from data/<TITLE_ID>/ (and deactivates it if currently active). */
+    public static synchronized void remove(File filesDir, String titleId) throws IOException {
+        if (titleId == null || !TITLE_ID_EXACT.matcher(titleId.trim()).matches()) return;
+        init(filesDir);
+        File r = root();
+        if (r == null) return;
+        String id = titleId.trim().toUpperCase(Locale.ROOT);
+        deleteTree(new File(new File(r, "data"), id));
+        if (id.equalsIgnoreCase(activeTitleId())) {
+            deactivate(filesDir);
+        }
+    }
+
+    /** Restores the APK's built-in default profile (preserves saved imported profiles in Settings -> Profiles). */
+    public static synchronized void clear(File filesDir) throws IOException {
+        deactivate(filesDir);
+    }
+
+    private static String loadOrBuildSavedRow(String id, File dir) throws IOException {
+        File cached = new File(dir, ".profile.row");
+        if (cached.isFile()) {
+            String row = readUtf8(cached).replace("\r", "").trim();
+            int nl = row.indexOf('\n');
+            if (nl >= 0) row = row.substring(0, nl);
+            if (!row.isEmpty()) return row;
+        }
+        Map<String, List<String[]>> rows = parseTsv(new File(dir, "game.tsv"));
+        String built = buildProfileRow(id, dir, rows);
+        writeUtf8Atomic(cached, built);
+        return built;
     }
 
     public static synchronized ImportResult importStream(File filesDir, InputStream in, String displayName) throws IOException {
@@ -296,15 +397,16 @@ public final class ProfileOverride {
             String name = parsed.get(0).name;
 
             File dataRoot = new File(r, "data");
-            deleteTree(dataRoot);
-            File finalDir = new File(dataRoot, titleId);
             if (!dataRoot.isDirectory() && !dataRoot.mkdirs()) {
                 throw new IOException("Could not create profile data directory.");
             }
+            File finalDir = new File(dataRoot, titleId);
+            deleteTree(finalDir);
             if (!stageDir.renameTo(finalDir)) {
                 copyTree(stageDir, finalDir);
                 deleteTree(stageDir);
             }
+            writeUtf8Atomic(new File(finalDir, ".profile.row"), row);
 
             long stamp = System.currentTimeMillis();
             writeUtf8Atomic(new File(r, "active.id"), titleId);

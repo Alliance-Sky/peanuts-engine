@@ -128,6 +128,8 @@ interface LauncherActions {
     fun onImportPackFolder()
     fun onImportProfile()
     fun onResetProfile()
+    fun onSwitchProfile(titleId: String)
+    fun onDeleteProfile(titleId: String)
     fun onPickLsfgDll()
 }
 
@@ -237,6 +239,15 @@ fun LauncherRoot(
                                 contentPadding = innerPadding,
                                 onBack = exitSettings,
                                 onSelectCategory = { settingsRoute = it },
+                            )
+                            SettingsRoute.PROFILES -> ProfilesSettingsScreen(
+                                refreshTick = externalRefreshTick,
+                                contentPadding = innerPadding,
+                                onBack = { settingsRoute = SettingsRoute.HUB },
+                                onImportProfile = actions::onImportProfile,
+                                onSelectBuiltInDefault = actions::onResetProfile,
+                                onSwitchProfile = actions::onSwitchProfile,
+                                onDeleteProfile = actions::onDeleteProfile,
                             )
                             SettingsRoute.GRAPHICS -> GraphicsSettingsScreen(
                                 titleId = activeTitleId,

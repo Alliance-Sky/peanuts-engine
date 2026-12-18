@@ -46,6 +46,15 @@ data class ActiveProfileInfo(
     val isOverride: Boolean = false,
 )
 
+data class ProfileLibraryItem(
+    val titleId: String,
+    val name: String,
+    val isBuiltIn: Boolean,
+    val isActive: Boolean,
+    val isReadyToPlay: Boolean,
+    val hasCompiledBin: Boolean,
+)
+
 data class GlobalSettingsSnapshot(
     val windowResolution: String,
     val availableWindows: List<String>,
@@ -96,6 +105,46 @@ object EngineBridge {
             requiresFirmwareFonts = spec.requiresFirmwareFonts,
             isOverride = ProfileOverride.isActive(spec.titleId),
         )
+    }
+
+    suspend fun loadProfileLibrary(context: Context): List<ProfileLibraryItem> = withContext(Dispatchers.IO) {
+        val appCtx = context.applicationContext
+        ProfileOverride.init(appCtx.filesDir)
+        val readyIds = loadLibrary(appCtx)
+            .filter { it.status == GameReadinessStatus.READY }
+            .map { it.titleId.uppercase() }
+            .toSet()
+
+        val hasOverride = ProfileOverride.hasOverride()
+        val result = ArrayList<ProfileLibraryItem>()
+
+        val builtIn = Profile.parse(BuildConfig.NX_PROFILES).firstOrNull()
+        if (builtIn != null) {
+            result.add(
+                ProfileLibraryItem(
+                    titleId = builtIn.titleId,
+                    name = builtIn.name,
+                    isBuiltIn = true,
+                    isActive = !hasOverride,
+                    isReadyToPlay = readyIds.contains(builtIn.titleId.uppercase()),
+                    hasCompiledBin = true,
+                ),
+            )
+        }
+
+        for (saved in ProfileOverride.listSaved(appCtx.filesDir)) {
+            result.add(
+                ProfileLibraryItem(
+                    titleId = saved.titleId,
+                    name = saved.name,
+                    isBuiltIn = false,
+                    isActive = saved.active,
+                    isReadyToPlay = readyIds.contains(saved.titleId.uppercase()),
+                    hasCompiledBin = saved.hasCompiledBin,
+                ),
+            )
+        }
+        result
     }
 
 

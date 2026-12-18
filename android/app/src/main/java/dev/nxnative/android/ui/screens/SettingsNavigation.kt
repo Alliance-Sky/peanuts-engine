@@ -2,6 +2,7 @@ package dev.nxnative.android.ui.screens
 
 enum class SettingsRoute(val title: String) {
     HUB("Settings"),
+    PROFILES("Profiles"),
     GRAPHICS("Graphics"),
     GRAPHICS_DRIVER("GPU Driver"),
     GRAPHICS_OVERLAY("Performance Overlay (HUD)"),

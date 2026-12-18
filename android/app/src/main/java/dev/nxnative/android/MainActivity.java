@@ -480,6 +480,67 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
         });
     }
 
+    @Override
+    public void onSwitchProfile(String titleId) {
+        if (building || packImporting) {
+            rejectRow("pack", "Wait for the current build or import to finish.");
+            return;
+        }
+        io.execute(() -> {
+            try {
+                ProfileOverride.SavedProfile switched = ProfileOverride.activate(getFilesDir(), titleId);
+                clearSelectedGameInputs();
+                String msg = "Switched profile: " + switched.name + " (" + switched.titleId + ")";
+                runOnUiThread(() -> {
+                    if (uiHandle != null) {
+                        uiHandle.clearGameSelections();
+                        uiHandle.setBuildProgress(false, false, 0, msg, false);
+                        uiHandle.requestRefresh();
+                    }
+                    android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show();
+                });
+            } catch (Exception e) {
+                String msg = e.getMessage() != null ? e.getMessage() : "Could not switch profile.";
+                runOnUiThread(() -> {
+                    if (uiHandle != null) uiHandle.setBuildProgress(false, false, 0, msg, true);
+                    android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    @Override
+    public void onDeleteProfile(String titleId) {
+        if (building || packImporting) {
+            rejectRow("pack", "Wait for the current build or import to finish.");
+            return;
+        }
+        io.execute(() -> {
+            try {
+                boolean wasActive = ProfileOverride.isActive(titleId);
+                ProfileOverride.remove(getFilesDir(), titleId);
+                if (wasActive) clearSelectedGameInputs();
+                String msg = wasActive
+                        ? "Removed profile " + titleId + " (restored APK default)"
+                        : "Removed saved profile " + titleId;
+                runOnUiThread(() -> {
+                    if (uiHandle != null) {
+                        if (wasActive) uiHandle.clearGameSelections();
+                        uiHandle.setBuildProgress(false, false, 0, msg, false);
+                        uiHandle.requestRefresh();
+                    }
+                    android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show();
+                });
+            } catch (Exception e) {
+                String msg = e.getMessage() != null ? e.getMessage() : "Could not remove profile.";
+                runOnUiThread(() -> {
+                    if (uiHandle != null) uiHandle.setBuildProgress(false, false, 0, msg, true);
+                    android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
     private void clearSelectedGameInputs() {
         selectedGameFolder = null;
         selectedBaseInput = null;

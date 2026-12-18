@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Gamepad
 import androidx.compose.material.icons.filled.Nfc
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VideogameAsset
 import androidx.compose.material3.Button
@@ -68,6 +69,12 @@ private data class SettingsCategoryEntry(
 )
 
 private val SETTINGS_CATEGORIES = listOf(
+    SettingsCategoryEntry(
+        route = SettingsRoute.PROFILES,
+        name = "Profiles",
+        description = "Import and switch between game profiles while keeping saves and shader caches per game",
+        icon = Icons.Filled.SwapHoriz,
+    ),
     SettingsCategoryEntry(
         route = SettingsRoute.GRAPHICS,
         name = "Graphics",
