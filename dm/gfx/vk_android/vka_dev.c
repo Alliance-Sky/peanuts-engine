@@ -260,6 +260,10 @@ static int init_once(void) {
     int mesh_qcom = mesh_ext && pdr0.driverID == VK_DRIVER_ID_QUALCOMM_PROPRIETARY && !(mesh_env && *mesh_env);
     int x_mesh = mesh_ext && !(mesh_env && !strcmp(mesh_env, "0")) && !mesh_qcom;
     if (x_mesh) dext[ndext++] = VK_EXT_MESH_SHADER_EXTENSION_NAME;
+    int x_ahb = has_ext(de, nde, VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME) && has_ext(de, nde, VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME);
+    const char *ahb_env = getenv("DM_VK_AHB_ALIAS");
+    int want_ahb = !placed && x_ahb && (ahb_env && *ahb_env ? strcmp(ahb_env, "0") != 0 : pdr0.driverID == VK_DRIVER_ID_ARM_PROPRIETARY);
+    if (want_ahb && !V.gl_ahb) { dext[ndext++] = VK_ANDROID_EXTERNAL_MEMORY_ANDROID_HARDWARE_BUFFER_EXTENSION_NAME; dext[ndext++] = VK_EXT_QUEUE_FAMILY_FOREIGN_EXTENSION_NAME; }
     int x_ph = has_ext(de, nde, "VK_QCOM_queue_perf_hint");
     if (x_ph) dext[ndext++] = "VK_QCOM_queue_perf_hint";
     // VK_EXT_device_fault: after a lost device, what the driver knows of the fault (the address a GPU access faulted on, the kind), printed with the hang (fault_report).
@@ -369,10 +373,18 @@ static int init_once(void) {
     // extension (whole allocations only, no unmap-reserve).
     if (!V.placed && vk.vkMapMemory2KHR && vk.vkUnmapMemory2KHR) V.placed = vka_placed_probe();
     if (!V.placed && x_fd && vka_fd_enabled()) {
-        char why[160]; V.fd_alias = vka_fd_probe(&vk, V.pd, V.dev, &V.memp, V.bda, why, sizeof why);
+        char why[160]; V.fd_alias = vka_fd_probe(&vk, V.pd, V.dev, &V.memp, V.bda, 0, why, sizeof why);
         VLOG("exported guest memory alias: %s (%s; DM_VK_FD_ALIAS=0: off)", V.fd_alias ? "on" : "unavailable", why);
     }
+    if (!V.placed && !V.fd_alias && want_ahb) {
+        char why[160]; V.fd_alias = V.fd_ahb = vka_fd_probe(&vk, V.pd, V.dev, &V.memp, V.bda, 1, why, sizeof why);
+        VLOG("AHardwareBuffer guest memory alias: %s (%s; DM_VK_AHB_ALIAS=0: off)", V.fd_ahb ? "on" : "unavailable", why);
+    }
     vk.vkGetDeviceQueue(V.dev, V.qf, 0, &V.q);
+    if (V.fd_ahb) {
+        int vka_fd_alias_gpu_ok(void); int g = vka_fd_alias_gpu_ok();
+        if (g != 1) { V.fd_alias = V.fd_ahb = 0; VLOG("AHardwareBuffer guest memory alias: off again (the GPU probe %s)", g ? "could not run" : "found it not coherent"); }
+    }
     if (x_ph && fph.queuePerfHint) V.perf_hint = (void *)vk.vkGetDeviceProcAddr(V.dev, "vkQueueSetPerfHintQCOM");
     VLOG("GPU clock floor (VK_QCOM_queue_perf_hint): %s", V.perf_hint ? "available (DM_VK_GPU_FLOOR)" : x_ph ? "extension without the feature" : "not on this device");
     vka_kgsl_after(V.perf_hint != NULL);
@@ -470,7 +482,7 @@ static int init_once(void) {
         VLOG("guest placed memory: %s", why);
         if (!V.placed) {
             V.placed_range = V.unmap_reserve = 0;
-            if (x_fd && vka_fd_enabled()) { V.fd_alias = vka_fd_probe(&vk, V.pd, V.dev, &V.memp, V.bda, why, sizeof why); VLOG("exported guest memory alias: %s (%s)", V.fd_alias ? "on" : "unavailable", why); }
+            if (x_fd && vka_fd_enabled()) { V.fd_alias = vka_fd_probe(&vk, V.pd, V.dev, &V.memp, V.bda, 0, why, sizeof why); V.fd_ahb = 0; VLOG("exported guest memory alias: %s (%s)", V.fd_alias ? "on" : "unavailable", why); }
         }
     }
     // PEANUTS end
