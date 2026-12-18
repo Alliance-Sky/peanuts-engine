@@ -6,14 +6,14 @@ Tracks the exact commits and watermarks reviewed and cherry-picked from upstream
 
 ## Current Watermarks
 - **Upstream Repo**: `https://github.com/igawa6/peanuts-native.git`
-- **Last Synced / Reviewed Date**: `2026-12-17`
-- **`upstream/main` Watermark**: `b208b0cc` (`2026-12-16`, `v0.2.2.1-1` — selectively audited; kept `0.2.1` Vulkan hot-path baseline while porting `e1d39f5a` host-DCVS `floor_auto` in `c3d38c3` with thermal release + 1200-frame backoff cap)
+- **Last Synced / Reviewed Date**: `2026-12-18`
+- **`upstream/main` Watermark**: `f96bf82a` (`2026-12-18` — selectively audited for strictly general core-engine improvements across all games/GPUs; skipped all game-specific hacks/profiles and SoC-name tables)
 - **`upstream/dev` Watermark**: `e3757a34` (`2026-12-17` — skipped `dm/ -> engine/` repo restructure and legacy View UI commits)
 
 ## How to Check for New Upstream Commits Next Time
 ```bash
 git fetch upstream main dev
-git log b208b0cc..upstream/main --oneline
+git log f96bf82a..upstream/main --oneline
 git log e3757a34..upstream/dev --oneline
 ```
 
@@ -123,3 +123,15 @@ When cherry-picking upstream commits, changes under `peanuts-docs/`, `android/RE
 | `#2920` | Cheats | `GameActivity.java`, `ModCheats.java` | **PICKED** | Allow master-code-only cheat files to reach the game |
 | `#3134` | Vulkan/Qcom | `dm/gfx/vk_android/vka_draw.c` | **SKIPPED** | Resets push-descriptor cache every render pass (unneeded overhead on Turnip) |
 | `#2904` | Host/Sync | `dm/host/hle_thread.c` | **SKIPPED** | Unmerged multi-waiter `WaitSynchronization` change; wait for upstream merge |
+
+### General Core-Engine Ports from `upstream/main` (`b208b0cc..f96bf82a`, 2026-12-18)
+
+| Item | Area | Touched Files | Status | Summary |
+|---|---|---|---|---|
+| `vka_compwake.h` | Vulkan/Sync | `vka_compwake.h`, `vka_dev.c`, `t_android_compwake.c` | **PICKED** | Elide redundant `pthread_cond_broadcast(&g_scv)` futex wakeups in `vka_fence_post` |
+| `nvn_shpcache.h` | NVN/Perf | `nvn_shpcache.h`, `hle_nvn.c`, `t_nvn_shpcache.c` | **PICKED** | 64-slot lock-free per-thread direct-mapped cache for `shp_find` |
+| `vka_memu_ahead.h` | Vulkan/Mesh | `vka_memu_ahead.h`, `hle_nvn.c`, `vka_exec.c`, `t_android_memuahead.c`, `env_switches.tsv` | **PICKED** | Skip mesh look-ahead scans until first `NVN_PRIM_MESH` draw (`DM_VK_MESH_SCAN_ALWAYS`, default 0) |
+| `nvn_progsnap.h` | NVN/Vulkan | `nvn_progsnap.h`, `nvn_obj.h`, `hle_nvn.c`, `vka.h`, `vka_{worker,exec,draw,shader,capture}.c`, `t_nvn_progsnap.c` | **PICKED** | Snapshot `prog_t` + SetShaders stage keys in `OP_BIND_PROGRAM` records and `vka_dstate` |
+| `vka_spanix.h` | NVN/Vulkan | `vka_spanix.h`, `hle_nvn.c`, `vka_tex.c`, `t_android_spanix.c`, `t_nvn_ftix.c` | **PICKED** | Spatial cell hash index replacing linear scans over `g_ft` and `g_gw` |
+| `vka_cmdhandle.h` | Vulkan/Safety | `vka_cmdhandle.h`, `vka_worker.c`, `vka_exec.c`, `t_android_cmdhandle.c` | **PICKED** | Validate submitted command handles and `OP_JUMP`/`OP_CALL` targets |
+| `vka_pwquiesce.h` | Vulkan/PSO | `vka_pwquiesce.h`, `vka_pso.c`, `t_android_pwquiesce.c` | **PICKED** | Pause detached `pw_main` and `cw_main` (`g_pp_busy`) during `pp_prepare()` with strict `pwq -> gate` lock order |

@@ -45,11 +45,12 @@ Edit `ui_config.json` (parsed by `UiConfigLoader` into `LocalUiConfig`) to custo
 - **Cross-Process Live Preferences**: Stored in `launcher` `SharedPreferences` with `MODE_MULTI_PROCESS` + `commit()` so changes from **Settings** and the **In-Game Drawer** stay in sync across processes:
   - HUD style & position (`pn_overlay_style`: `table` | `pill` | `classic`; `pn_overlay_corner`: `tl` | `tc` | `tr` | `bl` | `bc` | `br`) applied live in `Overlay.java`.
   - In-game drawer panel size (`panel_size`: `0` = Small, `1` = Normal, `2` = Large) synced between launcher Settings and `InGameDrawerOverlay.kt`.
-- **In-Game Drawer (`InGameDrawerOverlay.kt`)**: Docked right-edge panel with `Small` (340dp / 45%), `Normal` (420dp / 55%), and `Large` (520dp / 70%) width modes, cutout-safe insets, and 4 live-only tabs (`Performance`, `Controls`, `Cheats`, `General`).
+- **In-Game Drawer (`InGameDrawerOverlay.kt`)**: Docked right-edge panel with `Small` (340dp / 45%), `Normal` (420dp / 55%), and `Large` (520dp / 70%) width modes, cutout-safe insets, live **Docked / Handheld** switching, and 4 live-only tabs (`Performance`, `Controls`, `Cheats`, `General`).
 - **Controller Navigation**:
   - `D-Pad`: Navigate Setup rows, Ready actions, and Settings Hub categories with visible accent focus rings.
   - `L1` / `R1`: Cycle tabs in the In-Game Drawer.
   - `B` / Back gesture: Close the In-Game Drawer or step back through Settings via Predictive Back.
 
-## 5. Online GPU Driver Downloader
-Built into **Settings → Graphics → GPU Driver** with all 7 providers (`Alliance-Sky/turnip-peanuts-native` pinned first, plus `MrPurple666/purple-turnip`, `K11MCH1/AdrenoToolsDrivers`, `whitebelyash/freedreno_turnip-CI`, `Weab-chan/freedreno_turnip-CI`, `crueter/GameHub-8Elite-Drivers`, and `StevenMXZ/Adreno-Tools-Drivers`), live search filtering across fetched releases, and a one-tap **Reset to System** button.
+## 5. Online GPU Driver Downloader & Storage Cleanup
+- **Online GPU Driver Downloader**: Built into **Settings → Graphics → GPU Driver** with 9 providers (`Alliance-Sky/turnip-peanuts-native` pinned first, `MrPurple666/purple-turnip`, `K11MCH1/AdrenoToolsDrivers`, `whitebelyash/freedreno_turnip-CI`, `Weab-chan/freedreno_turnip-CI`, `crueter/GameHub-8Elite-Drivers`, `StevenMXZ/Adreno-Tools-Drivers`, plus **PanVK for Mali** (`JimVulkan/mali-panvk`) and **PanVK faux123** (`faux123/panvk-faux123-driver-rp4pro`)), live search filtering across fetched releases, and a one-tap **Reset to System** button.
+- **Storage & Cleanup UI**: Built into **Settings → Game Setup & Files** to inspect and selectively clear logs, Vulkan pipeline caches, build reuse artifacts, and compiled shaders.

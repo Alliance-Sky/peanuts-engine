@@ -5,7 +5,7 @@ A debloated, fork-ready **Linux & Android-only** Nintendo Switch 1 native runtim
 Non-essential multi-platform bloat (Apple/macOS/iOS, Windows, Nintendo Online, dual-screen companion runtime, local wireless co-op, Mii editor, and pre-bundled per-game profile bloat) has been removed so forks can target any Switch 1 title cleanly by dropping in a game profile (`dm/games/<TITLE_ID>/`) and editing `ui_config.json` + `android/app/gradle.properties`.
 
 ## What Is Included
-- **Base Switch 1 Engine (`dm/host/`, `dm/gfx/vk_android/`, `dm/gfx/nvn/`, `dm/peanuts/profile/`)**: Generic `arm64-v8a` Android Horizon HLE + Vulkan replay (`libnxhost.so`) that loads local per-game runtime profiles (`profile.bin`), plus `libnximport.so` (`dm/peanuts/import/`) for direct NSP/XCI/NUP import and RomFS streaming.
+- **Base Switch 1 Engine (`dm/host/`, `dm/gfx/vk_android/`, `dm/gfx/nvn/`, `dm/peanuts/profile/`)**: Generic `arm64-v8a` Android Horizon HLE + Vulkan replay (`libnxhost.so`) targeting Adreno, Turnip, Arm Mali, and PanVK (including Mali/PanVK AHB dmabuf alias fallback, TBDR chunking/timeline/hang defaults, Mali Erratum 3786926 RT view retention, and AFBC control), loading local per-game runtime profiles (`profile.bin`), plus `libnximport.so` (`dm/peanuts/import/`) for direct NSP/XCI/NUP import and RomFS streaming.
 - **In-App Android Build Engine (`android/ondevice/`, `peanuts/scripts/ondevice-stage.sh`, `android/app/src/main/java/dev/peanuts/build/`)**: Stages CPython 3.14, Capstone 5, `python-lz4`, `libnxpack.so`, `libzbicdec.so`, `libcra.so`, `libdmsh_spvn.so`, `libdmsh_rwspin.so`, `libunoodle.so`, `libdmsh_xlate.so`, `libSPIRV-Tools-shared.so`, and `nxpack_worker`, including TAFS v3 `.tiger` shader extraction (`dm/gfx/tools/tiger_reader.py`).
 - **Setup → Building → Ready Flow (`LauncherRoot.kt`, `MainActivity.java`)**:
   - Guided, profile-validated Setup (`prod.keys`, firmware `.zip`, Game/Update/DLC folders, optional `.zip`/folder Pack Import) with a Target Game & Update pill, centered `680dp` tablet/handheld layout, and de-duplicated inline row errors.
@@ -13,8 +13,8 @@ Non-essential multi-platform bloat (Apple/macOS/iOS, Windows, Nintendo Online, d
   - Responsive Portrait + Landscape/Handheld 2-column Ready screen with Predictive Back (`NavigationBackHandler`) and D-Pad focus highlights.
 - **Preparing Shaders Overlay (`GameActivity.java`)**: Centered cold Vulkan pipeline prewarm screen for both custom Turnip and System GPU drivers on first run or after clearing pipeline cache, showing active driver name, `%`, `done / total pipelines`, elapsed timer + `pipelines/s` rate, and a safe **Cancel** button.
 - **8-Category Settings Hub**:
-  - **Graphics**: Resolution, upscaling, frame rate caps, LSFG, Online GPU Driver Downloader (Peanuts Turnip + all 6 upstream Turnip/Adreno providers, live release search filter, and one-tap **Reset to System**), and live **11-Metric Performance Overlay (HUD)** with **Full Table**, **Compact 1-Line Pill**, and **Classic** styles across 6 screen corners (`TL`/`TC`/`TR`/`BL`/`BC`/`BR`).
-  - **Controls**, **System & Audio**, **Mods**, **Cheats**, **Amiibo**, **Users & Saves**, and **Game Setup & Files** (including Vulkan pipeline cache clearing).
+  - **Graphics**: Resolution, live **Docked / Handheld** mode toggle, upscaling, frame rate caps, LSFG, Online GPU Driver Downloader (9 providers: Peanuts Turnip + 6 Turnip/Adreno providers + **PanVK for Mali** and **PanVK faux123**, live release search filter, and one-tap **Reset to System**), and live **11-Metric Performance Overlay (HUD)** with hardened SoC temperature sensor scanning and **Full Table**, **Compact 1-Line Pill**, and **Classic** styles across 6 screen corners (`TL`/`TC`/`TR`/`BL`/`BC`/`BR`).
+  - **Controls**, **System & Audio**, **Mods**, **Cheats**, **Amiibo**, **Users & Saves**, and **Game Setup & Files** (including the **Storage & Cleanup** UI to clear logs, Vulkan pipeline cache, build reuse, and compiled shaders).
 - **Live-Only Compose In-Game Drawer (`InGameDrawerOverlay.kt`)**: Peanuts Native `SidePanel`-style overlay (`Performance`, `Controls`, `Cheats`, `General`) with live `Small` / `Normal` / `Large` panel sizing, cutout-safe insets, live HUD style & corner toggles, and full controller support (`L1`/`R1` tab cycling, `B` to close, zero restart-required clutter).
 - **Bundled Test Profiles (`dm/games/`)**:
   - `0100E21011446000` — Monster Hunter Stories 2: Wings of Ruin
@@ -34,8 +34,8 @@ Non-essential multi-platform bloat (Apple/macOS/iOS, Windows, Nintendo Online, d
    *(Use `0100092021C80000` for Tomb Raider: Definitive Edition, or drop your own profile into `dm/games/<TITLE_ID>/`.)*
 3. **Build the standalone Android APK**:
    ```bash
-   cd android
-   ./gradlew assembleDebug -PnxOnDeviceStage=/path/to/ondevice-work/stage
+   cd android/app
+   ./gradlew assembleDebug -PnxGenericHost=true -PnxPackStage=/path/to/ondevice-work/stage
    ```
    GitHub Actions CI builds the standalone APK automatically via `.github/workflows/build-standalone-apk.yml`.
 
