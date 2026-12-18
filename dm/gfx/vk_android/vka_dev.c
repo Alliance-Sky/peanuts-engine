@@ -580,7 +580,7 @@ static void *tls_main(void *arg) {
         pthread_mutex_lock(&g_tlsmu); while (!tls_pop(&g_tls, &e)) pthread_cond_wait(&g_tlscv, &g_tlsmu); pthread_mutex_unlock(&g_tlsmu);
         VkFence f = (VkFence)e.fence; VkResult r;
         while ((r = vk.vkWaitForFences(V.dev, 1, &f, VK_TRUE, 500000000ull)) == VK_TIMEOUT && !vka_hung()) {}   // (a GPU that stops is found by the completion thread)
-        if (r) { if (r != VK_TIMEOUT) VRED_ONCE("timeline signal thread: vkWaitForFences %d: the value is not signalled", r); continue; }   // (the fence is not reused)
+        if (r) { if (r != VK_TIMEOUT) VRED_ONCE("timeline signal thread: vkWaitForFences %d: the value is not signalled", r); pthread_mutex_lock(&g_tlsmu); pthread_cond_broadcast(&g_tlsfcv); pthread_mutex_unlock(&g_tlsmu); continue; }   // (the fence is not reused)
         pthread_mutex_lock(&g_tlsmu); int go = tls_take(&g_tls, e.sem, e.v); pthread_mutex_unlock(&g_tlsmu);
         if (go) { VkSemaphoreSignalInfo si = {VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO, .semaphore = (VkSemaphore)e.sem, .value = e.v};
                   VkResult sr = vk.vkSignalSemaphore(V.dev, &si); if (sr) VRED_ONCE("timeline signal thread: vkSignalSemaphore of %llu: %d", (unsigned long long)e.v, sr); }
@@ -592,14 +592,15 @@ static void *tls_main(void *arg) {
 }
 static void tl_host_init(void) {
     const char *e = getenv("DM_VK_TL_HOST"); double ms = 0;
-    int probed = !(e && *e), waits = probed ? tl_zero_query_waits(&ms) : 0;
     int mali_host = V.driver_id == VK_DRIVER_ID_ARM_PROPRIETARY;
-    V.tl_host = probed ? (waits || mali_host) : atoi(e) != 0;
+    int probed = !(e && *e) && !mali_host, waits = probed ? tl_zero_query_waits(&ms) : 0;
+    V.tl_host = (e && *e) ? atoi(e) != 0 : (waits || mali_host);
     pthread_t th;
     if (V.tl_host && pthread_create(&th, NULL, tls_main, NULL)) { VRED("cannot start the timeline signal thread: the GPU signals the timelines"); V.tl_host = 0; }
     else if (V.tl_host) pthread_detach(th);
     if (probed) VLOG("timelines: a zero-timeout fence query %s (%.1f ms): %s", waits ? "waited for the GPU" : "returned at once", ms,
                      V.tl_host ? "submissions get fences and the host signals their timeline values (DM_VK_TL_HOST=0: the GPU signals them)" : "the GPU signals the timelines");
+    else if (mali_host && !(e && *e)) VLOG("timelines: Arm Mali default: %s", V.tl_host ? "submissions get fences and the host signals their timeline values (DM_VK_TL_HOST=0: the GPU signals them)" : "the GPU signals the timelines");
     else VLOG("timelines: %s (DM_VK_TL_HOST=%s)", V.tl_host ? "submissions get fences and the host signals their timeline values" : "the GPU signals them", e);
 }
 // A fence for a submission whose timeline value the host signals (NULL: none could be made; the GPU signals it then). Taken before the queue lock: it waits while
@@ -616,7 +617,7 @@ static VkFence tls_fence(void) {
 static void tls_queued(VkSemaphore s, uint64_t v, VkFence f, VkResult r) {
     pthread_mutex_lock(&g_tlsmu);
     if (!r && tls_push(&g_tls, (void *)s, v, (void *)f)) pthread_cond_signal(&g_tlscv);
-    else if (g_ntlsfree < (int)(sizeof g_tlsfree / sizeof *g_tlsfree)) g_tlsfree[g_ntlsfree++] = f;   // (not submitted: still unsignalled. The ring has room: tls_fence waited for it)
+    else if (r) { if (g_ntlsfree < (int)(sizeof g_tlsfree / sizeof *g_tlsfree)) g_tlsfree[g_ntlsfree++] = f; else vk.vkDestroyFence(V.dev, f, NULL); }   // (not submitted: still unsignalled)
     pthread_mutex_unlock(&g_tlsmu);
 }
 // The host's own signal of v (a submission that failed): with host-signalled timelines it is noted, so the signal thread skips values at or below it, and skipped if a
