@@ -100,14 +100,44 @@ public final class ProfileOverride {
         }
     }
 
-    public static boolean hasOverride() {
-        return !activeTitleId().isEmpty();
+    /** Returns all saved imported Title IDs under data/<TITLE_ID>/ (sorted uppercase). */
+    public static List<String> enabledTitleIds() {
+        File r = root();
+        if (r == null) return Collections.emptyList();
+        File dataRoot = new File(r, "data");
+        File[] dirs = dataRoot.listFiles();
+        if (dirs == null || dirs.length == 0) return Collections.emptyList();
+        List<String> ids = new ArrayList<>();
+        for (File d : dirs) {
+            if (!d.isDirectory()) continue;
+            String id = d.getName().toUpperCase(Locale.ROOT);
+            if (!TITLE_ID_EXACT.matcher(id).matches()) continue;
+            if (!new File(d, "game.tsv").isFile()) continue;
+            ids.add(id);
+        }
+        Collections.sort(ids);
+        return ids;
     }
 
+    public static boolean hasOverride() {
+        return !enabledTitleIds().isEmpty();
+    }
+
+    /** True if titleId is currently selected as the Setup target override. */
+    public static boolean isSetupTarget(String titleId) {
+        if (titleId == null || titleId.isEmpty()) return false;
+        String target = activeTitleId();
+        return !target.isEmpty() && target.equalsIgnoreCase(titleId.trim());
+    }
+
+    /** True for every saved imported profile (all imported profiles remain active simultaneously). */
     public static boolean isActive(String titleId) {
         if (titleId == null || titleId.isEmpty()) return false;
-        String active = activeTitleId();
-        return !active.isEmpty() && active.equalsIgnoreCase(titleId.trim());
+        File r = root();
+        if (r == null) return false;
+        String id = titleId.trim().toUpperCase(Locale.ROOT);
+        if (!TITLE_ID_EXACT.matcher(id).matches()) return false;
+        return new File(new File(new File(r, "data"), id), "game.tsv").isFile();
     }
 
     public static long versionStamp() {
@@ -120,6 +150,12 @@ public final class ProfileOverride {
         } catch (IOException | NumberFormatException e) {
             return 0L;
         }
+    }
+
+    private static long bumpStamp(File r) throws IOException {
+        long next = Math.max(versionStamp() + 1L, System.currentTimeMillis());
+        writeUtf8Atomic(new File(r, "active.stamp"), String.valueOf(next));
+        return next;
     }
 
     public static String activeProfileRow() {
@@ -137,19 +173,53 @@ public final class ProfileOverride {
     }
 
     public static String mergeTable(String apkTable) {
-        String row = activeProfileRow();
-        String id = activeTitleId();
-        if (row.isEmpty() || id.isEmpty()) return apkTable == null ? "" : apkTable;
+        File r = root();
+        if (r == null) return apkTable == null ? "" : apkTable;
+        List<String> ids = enabledTitleIds();
+        if (ids.isEmpty()) return apkTable == null ? "" : apkTable;
+
+        File dataRoot = new File(r, "data");
+        Map<String, String> rowsById = new LinkedHashMap<>();
+        for (String id : ids) {
+            File dir = new File(dataRoot, id);
+            try {
+                String row = loadOrBuildSavedRow(id, dir);
+                if (!row.isEmpty()) rowsById.put(id, row);
+            } catch (IOException ignored) {}
+        }
+        if (rowsById.isEmpty()) return apkTable == null ? "" : apkTable;
+
+        String setupTarget = activeTitleId();
         StringBuilder sb = new StringBuilder();
-        sb.append(row);
+        Set<String> emitted = new HashSet<>();
+
+        // Keep selected Setup target first so Profile.all().get(0) matches the Setup target.
+        if (!setupTarget.isEmpty() && rowsById.containsKey(setupTarget)) {
+            sb.append(rowsById.get(setupTarget));
+            emitted.add(setupTarget);
+        }
+
         if (apkTable != null && !apkTable.isEmpty()) {
             for (String line : apkTable.split("\n")) {
                 if (line.isEmpty()) continue;
                 int tab = line.indexOf('\t');
-                String lineId = tab > 0 ? line.substring(0, tab).trim() : "";
-                if (id.equalsIgnoreCase(lineId)) continue;
-                sb.append('\n').append(line);
+                String lineId = tab > 0 ? line.substring(0, tab).trim().toUpperCase(Locale.ROOT) : "";
+                if (!lineId.isEmpty() && emitted.contains(lineId)) continue;
+                if (sb.length() > 0) sb.append('\n');
+                if (!lineId.isEmpty() && rowsById.containsKey(lineId)) {
+                    sb.append(rowsById.get(lineId));
+                } else {
+                    sb.append(line);
+                }
+                if (!lineId.isEmpty()) emitted.add(lineId);
             }
+        }
+
+        for (Map.Entry<String, String> entry : rowsById.entrySet()) {
+            if (emitted.contains(entry.getKey())) continue;
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(entry.getValue());
+            emitted.add(entry.getKey());
         }
         return sb.toString();
     }
@@ -208,49 +278,69 @@ public final class ProfileOverride {
         File stampFile = new File(gamesDir, ".override_stamp");
         File backupRoot = new File(gamesDir, ".override_backup");
 
-        String id = activeTitleId();
+        List<String> ids = enabledTitleIds();
         long stamp = versionStamp();
-        String expected = id.isEmpty() ? "" : (id + ":" + stamp);
+        String expected = ids.isEmpty() ? "" : ("v2:" + stamp + ":" + String.join(",", ids));
         String prev = "";
         if (stampFile.isFile()) {
             try { prev = readUtf8(stampFile).trim(); } catch (IOException ignored) {}
         }
         if (expected.equals(prev)) return;
 
-        // Restore previously overlaid title directory (if any) before switching or clearing
+        // Parse previously overlaid Title IDs (supports both v2 multi-ID and legacy single-ID stamps)
+        Set<String> prevIds = new HashSet<>();
         if (!prev.isEmpty()) {
-            int colon = prev.indexOf(':');
-            String prevId = colon > 0 ? prev.substring(0, colon) : prev;
-            if (TITLE_ID_EXACT.matcher(prevId).matches()) {
-                File prevDst = new File(gamesDir, prevId);
-                File prevBackup = new File(backupRoot, prevId);
-                File prevNone = new File(backupRoot, prevId + ".none");
-                deleteTree(prevDst);
-                if (prevBackup.isDirectory()) {
-                    copyTree(prevBackup, prevDst);
-                    deleteTree(prevBackup);
+            if (prev.startsWith("v2:")) {
+                int secondColon = prev.indexOf(':', 3);
+                if (secondColon > 0 && secondColon + 1 < prev.length()) {
+                    for (String tok : prev.substring(secondColon + 1).split(",")) {
+                        String t = tok.trim().toUpperCase(Locale.ROOT);
+                        if (TITLE_ID_EXACT.matcher(t).matches()) prevIds.add(t);
+                    }
                 }
-                prevNone.delete();
-            }
-            stampFile.delete();
-        }
-
-        if (id.isEmpty()) return;
-        File srcDir = activeDir(id);
-        if (srcDir == null) return;
-
-        File dstDir = new File(gamesDir, id);
-        File backupDir = new File(backupRoot, id);
-        File backupNone = new File(backupRoot, id + ".none");
-        if (!backupDir.exists() && !backupNone.exists()) {
-            if (dstDir.isDirectory()) {
-                copyTree(dstDir, backupDir);
             } else {
-                writeUtf8Atomic(backupNone, "1");
+                int colon = prev.indexOf(':');
+                String prevId = (colon > 0 ? prev.substring(0, colon) : prev).trim().toUpperCase(Locale.ROOT);
+                if (TITLE_ID_EXACT.matcher(prevId).matches()) prevIds.add(prevId);
             }
         }
-        deleteTree(dstDir);
-        copyTree(srcDir, dstDir);
+
+        // Restore any previously overlaid title directories no longer in the enabled set
+        Set<String> currentSet = new HashSet<>(ids);
+        for (String prevId : prevIds) {
+            if (currentSet.contains(prevId)) continue;
+            File prevDst = new File(gamesDir, prevId);
+            File prevBackup = new File(backupRoot, prevId);
+            File prevNone = new File(backupRoot, prevId + ".none");
+            deleteTree(prevDst);
+            if (prevBackup.isDirectory()) {
+                copyTree(prevBackup, prevDst);
+                deleteTree(prevBackup);
+            }
+            prevNone.delete();
+        }
+
+        if (ids.isEmpty()) {
+            stampFile.delete();
+            return;
+        }
+
+        for (String id : ids) {
+            File srcDir = activeDir(id);
+            if (srcDir == null) continue;
+            File dstDir = new File(gamesDir, id);
+            File backupDir = new File(backupRoot, id);
+            File backupNone = new File(backupRoot, id + ".none");
+            if (!backupDir.exists() && !backupNone.exists()) {
+                if (dstDir.isDirectory()) {
+                    copyTree(dstDir, backupDir);
+                } else {
+                    writeUtf8Atomic(backupNone, "1");
+                }
+            }
+            deleteTree(dstDir);
+            copyTree(srcDir, dstDir);
+        }
         writeUtf8Atomic(stampFile, expected);
     }
 
@@ -302,28 +392,27 @@ public final class ProfileOverride {
         if (parsed.isEmpty()) {
             throw new IOException("Saved profile row failed validation for " + id + ".");
         }
-        long stamp = System.currentTimeMillis();
         writeUtf8Atomic(new File(r, "active.id"), id);
         writeUtf8Atomic(new File(r, "active.row"), row);
-        writeUtf8Atomic(new File(r, "active.stamp"), String.valueOf(stamp));
+        bumpStamp(r);
         Profile.reload();
         boolean hasBin = new File(dir, id + ".profile.bin").isFile() || new File(dir, "profile.bin").isFile();
         return new SavedProfile(id, parsed.get(0).name, true, hasBin);
     }
 
-    /** Switches back to the APK's built-in default profile without deleting saved imported profiles. */
+    /** Selects the APK's built-in default profile as Setup target while keeping imported profiles active. */
     public static synchronized void deactivate(File filesDir) throws IOException {
         init(filesDir);
         File r = root();
         if (r != null && r.exists()) {
             new File(r, "active.id").delete();
             new File(r, "active.row").delete();
-            new File(r, "active.stamp").delete();
+            bumpStamp(r);
         }
         Profile.reload();
     }
 
-    /** Deletes a single saved imported profile from data/<TITLE_ID>/ (and deactivates it if currently active). */
+    /** Deletes a single saved imported profile from data/<TITLE_ID>/ and reloads the merged profile table. */
     public static synchronized void remove(File filesDir, String titleId) throws IOException {
         if (titleId == null || !TITLE_ID_EXACT.matcher(titleId.trim()).matches()) return;
         init(filesDir);
@@ -332,8 +421,11 @@ public final class ProfileOverride {
         String id = titleId.trim().toUpperCase(Locale.ROOT);
         deleteTree(new File(new File(r, "data"), id));
         if (id.equalsIgnoreCase(activeTitleId())) {
-            deactivate(filesDir);
+            new File(r, "active.id").delete();
+            new File(r, "active.row").delete();
         }
+        bumpStamp(r);
+        Profile.reload();
     }
 
     /** Restores the APK's built-in default profile (preserves saved imported profiles in Settings -> Profiles). */
@@ -421,10 +513,9 @@ public final class ProfileOverride {
             }
             writeUtf8Atomic(new File(finalDir, ".profile.row"), row);
 
-            long stamp = System.currentTimeMillis();
             writeUtf8Atomic(new File(r, "active.id"), titleId);
             writeUtf8Atomic(new File(r, "active.row"), row);
-            writeUtf8Atomic(new File(r, "active.stamp"), String.valueOf(stamp));
+            bumpStamp(r);
             Profile.reload();
             return new ImportResult(titleId, name, fileCount);
         } finally {

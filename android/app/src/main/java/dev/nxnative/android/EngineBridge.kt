@@ -44,6 +44,7 @@ data class ActiveProfileInfo(
     val requiresUpdate: Boolean,
     val requiresFirmwareFonts: Boolean,
     val isOverride: Boolean = false,
+    val isSetupTargetOverride: Boolean = false,
 )
 
 data class ProfileLibraryItem(
@@ -104,6 +105,7 @@ object EngineBridge {
             requiresUpdate = spec.requiresUpdate,
             requiresFirmwareFonts = spec.requiresFirmwareFonts,
             isOverride = ProfileOverride.isActive(spec.titleId),
+            isSetupTargetOverride = ProfileOverride.isSetupTarget(spec.titleId),
         )
     }
 
@@ -115,30 +117,33 @@ object EngineBridge {
             .map { it.titleId.uppercase() }
             .toSet()
 
-        val hasOverride = ProfileOverride.hasOverride()
+        val setupTargetId = ProfileOverride.activeTitleId()
+        val savedList = ProfileOverride.listSaved(appCtx.filesDir)
+        val savedIds = savedList.map { it.titleId.uppercase() }.toSet()
         val result = ArrayList<ProfileLibraryItem>()
 
         val builtIn = Profile.parse(BuildConfig.NX_PROFILES).firstOrNull()
-        if (builtIn != null) {
+        if (builtIn != null && !savedIds.contains(builtIn.titleId.uppercase())) {
             result.add(
                 ProfileLibraryItem(
                     titleId = builtIn.titleId,
                     name = builtIn.name,
                     isBuiltIn = true,
-                    isActive = !hasOverride,
+                    isActive = setupTargetId.isEmpty(),
                     isReadyToPlay = readyIds.contains(builtIn.titleId.uppercase()),
                     hasCompiledBin = true,
                 ),
             )
         }
 
-        for (saved in ProfileOverride.listSaved(appCtx.filesDir)) {
+        for (saved in savedList) {
+            val isBuiltInOverride = builtIn != null && builtIn.titleId.equals(saved.titleId, ignoreCase = true)
             result.add(
                 ProfileLibraryItem(
                     titleId = saved.titleId,
                     name = saved.name,
                     isBuiltIn = false,
-                    isActive = saved.active,
+                    isActive = saved.active || (isBuiltInOverride && setupTargetId.isEmpty()),
                     isReadyToPlay = readyIds.contains(saved.titleId.uppercase()),
                     hasCompiledBin = saved.hasCompiledBin,
                 ),

@@ -469,10 +469,10 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                 runOnUiThread(() -> {
                     if (uiHandle != null) {
                         uiHandle.clearGameSelections();
-                        uiHandle.setBuildProgress(false, false, 0, "Restored APK default game profile.", false);
+                        uiHandle.setBuildProgress(false, false, 0, "Setup target set to APK default (imported profiles stay active).", false);
                         uiHandle.requestRefresh();
                     }
-                    android.widget.Toast.makeText(this, "Restored APK default game profile", android.widget.Toast.LENGTH_SHORT).show();
+                    android.widget.Toast.makeText(this, "Setup target: APK default", android.widget.Toast.LENGTH_SHORT).show();
                 });
             } catch (Exception e) {
                 String msg = e.getMessage() != null ? e.getMessage() : "Could not reset profile.";
@@ -494,7 +494,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
             try {
                 ProfileOverride.SavedProfile switched = ProfileOverride.activate(getFilesDir(), titleId);
                 clearSelectedGameInputs();
-                String msg = "Switched profile: " + switched.name + " (" + switched.titleId + ")";
+                String msg = "Setup target: " + switched.name + " (" + switched.titleId + ")";
                 runOnUiThread(() -> {
                     if (uiHandle != null) {
                         uiHandle.clearGameSelections();
@@ -521,15 +521,15 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
         }
         io.execute(() -> {
             try {
-                boolean wasActive = ProfileOverride.isActive(titleId);
+                boolean wasSetupTarget = ProfileOverride.isSetupTarget(titleId);
                 ProfileOverride.remove(getFilesDir(), titleId);
-                if (wasActive) clearSelectedGameInputs();
-                String msg = wasActive
-                        ? "Removed profile " + titleId + " (restored APK default)"
-                        : "Removed saved profile " + titleId;
+                if (wasSetupTarget) clearSelectedGameInputs();
+                String msg = wasSetupTarget
+                        ? "Removed profile " + titleId + " (Setup target reset to APK default)"
+                        : "Removed imported profile " + titleId;
                 runOnUiThread(() -> {
                     if (uiHandle != null) {
-                        if (wasActive) uiHandle.clearGameSelections();
+                        if (wasSetupTarget) uiHandle.clearGameSelections();
                         uiHandle.setBuildProgress(false, false, 0, msg, false);
                         uiHandle.requestRefresh();
                     }
@@ -572,7 +572,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                     res = ProfileOverride.importStream(getFilesDir(), in, displayName);
                 }
                 clearSelectedGameInputs();
-                String status = "Active profile overridden: " + res.name + " (" + res.titleId + ")";
+                String status = "Imported profile: " + res.name + " (" + res.titleId + ") — active for Setup & Play";
                 runOnUiThread(() -> {
                     if (uiHandle != null) {
                         uiHandle.clearGameSelections();

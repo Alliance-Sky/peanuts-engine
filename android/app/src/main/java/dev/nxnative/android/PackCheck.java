@@ -237,8 +237,7 @@ final class PackCheck {
         } catch (IOException e) {
             return null;
         }
-        String ovId = ProfileOverride.activeTitleId();
-        if (!ovId.isEmpty()) {
+        for (String ovId : ProfileOverride.enabledTitleIds()) {
             for (String fn : new String[] {"patches.py", "patches.tsv", "game.tsv"}) {
                 File f = ProfileOverride.file(ovId, fn);
                 if (f != null) {

@@ -128,7 +128,7 @@ fun ProfilesSettingsScreen(
                         color = tokens.colors.accent,
                     )
                     Text(
-                        text = "Import a profile (.zip of dm/games/<TITLE_ID>/ or standalone game.tsv) to test other games on this APK. Tap any saved profile below to switch immediately.",
+                        text = "All imported profiles stay active simultaneously for building and launching games by Title ID. Tap any profile below to select it as the current Setup target.",
                         style = MaterialTheme.typography.bodySmall,
                         color = tokens.colors.textSecondary,
                     )
@@ -198,7 +198,7 @@ fun ProfilesSettingsScreen(
                 border = BorderStroke(1.dp, tokens.colors.borderSubtle),
             ) {
                 Text(
-                    text = "Saves, Vulkan pipeline caches, translated shader libraries, and logs are stored per Title ID. Switching profiles preserves all existing caches and saves for every game.",
+                    text = "You never need to switch profiles to play different built games—every imported profile stays live at once. Saves, Vulkan pipeline caches, translated shader libraries, and logs are isolated per Title ID.",
                     style = MaterialTheme.typography.bodySmall,
                     color = tokens.colors.textSecondary,
                     modifier = Modifier.padding(14.dp),
@@ -264,6 +264,8 @@ private fun ProfileRowCard(
                         append("  •  Needs Setup")
                     }
                     if (item.isActive) {
+                        append("  •  Setup Target")
+                    } else if (!item.isBuiltIn) {
                         append("  •  Active")
                     }
                 }

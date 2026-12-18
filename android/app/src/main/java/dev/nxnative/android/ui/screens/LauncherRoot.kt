@@ -542,12 +542,12 @@ private fun SingleGameSetupStage(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = if (profile?.isOverride == true) "Replace Profile (.zip / game.tsv)" else "Import Profile (.zip / game.tsv)",
+                        text = "Import Profile (.zip / game.tsv)",
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (profile?.isOverride == true) {
+                if (profile?.isSetupTargetOverride == true) {
                     FilledTonalButton(
                         onClick = actions::onResetProfile,
                         enabled = !setup.isVerifying && !state.buildProgress.isBuilding,
@@ -559,7 +559,7 @@ private fun SingleGameSetupStage(
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(Modifier.width(4.dp))
-                        Text("Reset")
+                        Text("Default")
                     }
                 }
             }
