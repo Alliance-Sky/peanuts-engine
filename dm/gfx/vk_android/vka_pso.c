@@ -2335,15 +2335,21 @@ static void *pf_main(void *a) {
         if (isnew) {
             atomic_fetch_add(&g_pf_new, 1);
             if (gpl_on() && g_pcl && VKA_ENV("DM_VK_PSO_PREFETCH", 1)) {
-                as_wait_idle(0);
-                uint64_t t0 = now_ns();
-                int tok = gate_enter(0, 0);
-                if (prog_parts(&j->r)) atomic_fetch_add(&g_pf_made, 1);
-                gate_leave(tok);
-                atomic_fetch_add(&g_pf_ns, now_ns() - t0);
-                if (atomic_load(&g_learn_done) == at) atomic_store(&g_learn_done, (uint32_t)at + 1);   // (in order: this thread is the only one that adds)
-                pthread_mutex_lock(&g_pf_mu); int idle = !g_pf_head; pthread_mutex_unlock(&g_pf_mu);
-                if (idle) atomic_store(&g_pcl_due, 1);   // caught up: what it compiled is saved at the next save (vka_pso_save)
+                static _Atomic int th_hold;
+                int ts = vka_thermal_status(); float hr = vka_thermal_headroom();
+                if (ts >= 2 || hr >= 0.75f) atomic_store_explicit(&th_hold, 1, memory_order_relaxed);
+                else if (atomic_load_explicit(&th_hold, memory_order_relaxed) && ts < 2 && !(hr >= 0.70f)) atomic_store_explicit(&th_hold, 0, memory_order_relaxed);
+                if (!atomic_load_explicit(&th_hold, memory_order_relaxed)) {   // PEANUTS: defer speculative prefetch to next start at high thermals while keeping queue drained & g_learn updated
+                    as_wait_idle(0);
+                    uint64_t t0 = now_ns();
+                    int tok = gate_enter(0, 0);
+                    if (prog_parts(&j->r)) atomic_fetch_add(&g_pf_made, 1);
+                    gate_leave(tok);
+                    atomic_fetch_add(&g_pf_ns, now_ns() - t0);
+                    if (atomic_load(&g_learn_done) == at) atomic_store(&g_learn_done, (uint32_t)at + 1);   // (in order: this thread is the only one that adds)
+                    pthread_mutex_lock(&g_pf_mu); int idle = !g_pf_head; pthread_mutex_unlock(&g_pf_mu);
+                    if (idle) atomic_store(&g_pcl_due, 1);   // caught up: what it compiled is saved at the next save (vka_pso_save)
+                }
             }
         }
         free(j);
