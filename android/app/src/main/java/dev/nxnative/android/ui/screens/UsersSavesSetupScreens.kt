@@ -193,7 +193,7 @@ fun UsersSavesSettingsScreen(
             }
 
             item {
-                UsSectionCard(title = "Switch Console Profiles (${snap.users.size}/8)") {
+                UsSectionCard(title = "Switch Console Profiles (${snap.users.size}/8 · Shared)") {
                     snap.users.forEachIndexed { idx, user ->
                         if (idx > 0) HorizontalDivider(color = tokens.colors.borderSubtle.copy(alpha = 0.6f))
                         Row(
@@ -235,7 +235,7 @@ fun UsersSavesSettingsScreen(
             }
 
             item {
-                UsSectionCard(title = "Save Backups (SHA-256 Verified)") {
+                UsSectionCard(title = if (snap.gameName.isNotBlank()) "Save Backups — ${snap.gameName}" else "Save Backups (SHA-256 Verified)") {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             enabled = !busy,
@@ -369,7 +369,7 @@ fun GameSetupFilesSettingsScreen(
         AlertDialog(
             onDismissRequest = { showResetConfirm = false },
             title = { Text("Reset All Game Settings?") },
-            text = { Text("Resets per-game graphics, frame rate, controls, and environment overrides back to defaults. Your saves and game files are not touched.") },
+            text = { Text("Resets per-game graphics, frame rate, controls, and environment overrides for ${snap.gameName} back to defaults. Your saves and game files are not touched.") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -503,7 +503,7 @@ fun GameSetupFilesSettingsScreen(
             }
 
             item {
-                UsSectionCard(title = "Storage & Cleanup") {
+                UsSectionCard(title = if (snap.gameName.isNotBlank()) "Storage & Cleanup — ${snap.gameName}" else "Storage & Cleanup") {
                     if (storageLoading && storageBuckets.isEmpty()) {
                         Text(
                             "Scanning caches and logs…",

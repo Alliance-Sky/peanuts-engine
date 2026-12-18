@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -58,7 +60,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.nxnative.android.GameEntry
 import dev.nxnative.android.ui.theme.LocalPeanutsTheme
 
 private data class SettingsCategoryEntry(
@@ -72,7 +76,7 @@ private val SETTINGS_CATEGORIES = listOf(
     SettingsCategoryEntry(
         route = SettingsRoute.PROFILES,
         name = "Profiles",
-        description = "Import and switch between game profiles while keeping saves and shader caches per game",
+        description = "Import game profiles, keep all installed games active simultaneously, or delete overrides",
         icon = Icons.Filled.SwapHoriz,
     ),
     SettingsCategoryEntry(
@@ -131,6 +135,10 @@ fun SettingsHubScreen(
     contentPadding: PaddingValues,
     onBack: () -> Unit,
     onSelectCategory: (SettingsRoute) -> Unit,
+    activeGameName: String = "",
+    activeTitleId: String = "",
+    readyGames: List<GameEntry> = emptyList(),
+    onSelectReadyGame: (String) -> Unit = {},
 ) {
     val tokens = LocalPeanutsTheme.current
     val topBarInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
@@ -165,11 +173,83 @@ fun SettingsHubScreen(
                 .padding(bottom = bottomPad),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            if (activeTitleId.isNotBlank()) {
+                Surface(
+                    modifier = Modifier
+                        .widthIn(max = 680.dp)
+                        .fillMaxWidth()
+                        .padding(bottom = 12.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = tokens.colors.surfaceElevated,
+                    border = BorderStroke(1.dp, tokens.colors.accent.copy(alpha = 0.4f)),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "ACTIVE GAME",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = tokens.colors.accent,
+                        )
+                        Text(
+                            text = activeGameName.ifBlank { activeTitleId },
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = tokens.colors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = if (activeGameName.isNotBlank() && !activeGameName.equals(activeTitleId, ignoreCase = true)) {
+                                "$activeTitleId • Per-game graphics, controls, mods, cheats, saves, and cleanup apply here"
+                            } else {
+                                "Per-game graphics, controls, mods, cheats, saves, and cleanup apply here"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = tokens.colors.textSecondary,
+                        )
+                        if (readyGames.size > 1) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp)
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                readyGames.forEach { g ->
+                                    val selected = g.titleId.equals(activeTitleId, ignoreCase = true)
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = if (selected) tokens.colors.accent.copy(alpha = 0.22f) else tokens.colors.surface,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            if (selected) tokens.colors.accent else tokens.colors.borderSubtle,
+                                        ),
+                                        modifier = Modifier.clickable { onSelectReadyGame(g.titleId) },
+                                    ) {
+                                        Text(
+                                            text = g.name.ifBlank { g.titleId },
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                            ),
+                                            color = if (selected) tokens.colors.accent else tokens.colors.textSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             Surface(
                 modifier = Modifier.widthIn(max = 680.dp).fillMaxWidth(),
                 shape = RoundedCornerShape(14.dp),
                 color = tokens.colors.surface,
-                border = androidx.compose.foundation.BorderStroke(1.dp, tokens.colors.borderSubtle),
+                border = BorderStroke(1.dp, tokens.colors.borderSubtle),
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     SETTINGS_CATEGORIES.forEachIndexed { idx, cat ->

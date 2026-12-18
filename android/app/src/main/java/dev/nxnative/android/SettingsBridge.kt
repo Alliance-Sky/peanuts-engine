@@ -187,6 +187,7 @@ data class SaveBackupItem(
 
 data class UsersSavesSnapshot(
     val titleId: String,
+    val gameName: String = "",
     val users: List<ConsoleUserItem>,
     val canAddUser: Boolean,
     val saveDirPath: String,
@@ -775,8 +776,12 @@ object SettingsBridge {
                 path = b.dir.absolutePath,
             )
         }
+        val g = activeGame(context, titleId)
+        val prof = Profile.of(titleId)
+        val gameName = g?.name?.takeIf { it.isNotBlank() } ?: prof?.name ?: titleId
         return UsersSavesSnapshot(
             titleId = titleId,
+            gameName = gameName,
             users = users,
             canAddUser = users.size < Users.MAX,
             saveDirPath = saveDir.absolutePath,
@@ -1014,36 +1019,41 @@ object SettingsBridge {
                 val confirmNote: String,
                 val destructive: Boolean = false,
             )
+            val g = activeGame(context, titleId)
+            val prof = Profile.of(titleId)
+            val gameLabel = g?.name?.takeIf { it.isNotBlank() }
+                ?: prof?.name
+                ?: titleId.ifBlank { "This Game" }
             val specs = listOf(
                 Spec(
                     id = "logs",
-                    title = "Run Logs",
-                    subtitle = "All saved game run logs and digests.",
+                    title = "Run Logs (Shared)",
+                    subtitle = "All saved game run logs and digests across games.",
                     confirmNote = "Deletes all saved run logs and log digests. Saves and game files are untouched.",
                 ),
                 Spec(
                     id = "pipelines",
                     title = "Pipeline Cache & Temp",
-                    subtitle = "Vulkan pipeline cache and temporary files for this game.",
-                    confirmNote = "Clears this game's Vulkan pipeline cache and temp folder. Pipelines will rebuild automatically as you play (initial stutter may return briefly).",
+                    subtitle = "Vulkan pipeline cache and temporary files for $gameLabel.",
+                    confirmNote = "Clears $gameLabel's Vulkan pipeline cache and temp folder. Pipelines will rebuild automatically as you play (initial stutter may return briefly).",
                 ),
                 Spec(
                     id = "reuse",
                     title = "Build Reuse Cache",
-                    subtitle = "Incremental build cache kept for faster rebuilds after updates or DLC.",
-                    confirmNote = "Clears this game's incremental build reuse cache. Your next Prepare / Build will run from scratch. Refused automatically if a build is active.",
+                    subtitle = "Incremental build cache for $gameLabel kept for faster rebuilds after updates or DLC.",
+                    confirmNote = "Clears $gameLabel's incremental build reuse cache. Your next Prepare / Build for $gameLabel will run from scratch. Refused automatically if a build is active.",
                 ),
                 Spec(
                     id = "old_shaders",
-                    title = "Old Shaders & Leftovers",
-                    subtitle = "Superseded shader libraries, unfinished downloads, and stale RAM-saver files.",
+                    title = "Old Shaders & Leftovers (Shared)",
+                    subtitle = "Superseded shader libraries, unfinished downloads, and stale RAM-saver files across games.",
                     confirmNote = "Deletes superseded shader versions and temporary download/copy leftovers. Active shaders and saves are untouched.",
                 ),
                 Spec(
                     id = "shaders",
-                    title = "Compiled Shaders (This Game)",
-                    subtitle = "Current translated shader library in this game's pack.",
-                    confirmNote = "Removes compiled shader libraries for this game. You will need to run Prepare / Build before playing again. Saves are not touched.",
+                    title = "Compiled Shaders ($gameLabel)",
+                    subtitle = "Current translated shader library in $gameLabel's pack.",
+                    confirmNote = "Removes compiled shader libraries for $gameLabel. You will need to run Prepare / Build before playing $gameLabel again. Saves are not touched.",
                     destructive = true,
                 ),
             )

@@ -203,6 +203,17 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun selectSettingsGame(titleId: String) {
+        val tid = titleId.trim().uppercase()
+        if (tid.isEmpty()) return
+        _uiState.update {
+            it.copy(
+                selectedReadyTitleId = tid,
+                forceSetupScreen = false,
+            )
+        }
+    }
+
     fun setVerifying(verifying: Boolean, label: String = "") {
         _uiState.update { state ->
             state.copy(

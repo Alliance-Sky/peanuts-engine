@@ -224,14 +224,30 @@ fun LauncherRoot(
                             actions = actions,
                         )
                     LauncherDestination.SETTINGS -> {
-                        val activeTitleId = state.displayReadyGame?.titleId
-                            ?: state.installedGame?.titleId
-                            ?: state.activeProfile?.titleId
-                            ?: state.config.targetTitleId
-                            ?: ""
+                        val activeTitleId = if (state.forceSetupScreen) {
+                            state.activeProfile?.titleId
+                                ?: state.installedGame?.titleId
+                                ?: state.displayReadyGame?.titleId
+                                ?: state.config.targetTitleId
+                                ?: ""
+                        } else {
+                            state.displayReadyGame?.titleId
+                                ?: state.installedGame?.titleId
+                                ?: state.activeProfile?.titleId
+                                ?: state.config.targetTitleId
+                                ?: ""
+                        }
+                        val activeGameName = state.readyGames
+                            .firstOrNull { it.titleId.equals(activeTitleId, ignoreCase = true) }?.name
+                            ?.takeIf { it.isNotBlank() }
+                            ?: state.installedGame?.takeIf { it.titleId.equals(activeTitleId, ignoreCase = true) }?.name
+                                ?.takeIf { it.isNotBlank() }
+                            ?: state.activeProfile?.takeIf { it.titleId.equals(activeTitleId, ignoreCase = true) }?.name
+                                ?.takeIf { it.isNotBlank() }
+                            ?: activeTitleId
                         val exitSettings = {
                             settingsRoute = SettingsRoute.HUB
-                            if (state.isReadyToPlay) {
+                            if (state.isReadyToPlay && !state.forceSetupScreen) {
                                 viewModel.returnToReadyScreen()
                             } else {
                                 viewModel.selectDestination(LauncherDestination.SETUP)
@@ -242,6 +258,10 @@ fun LauncherRoot(
                                 contentPadding = innerPadding,
                                 onBack = exitSettings,
                                 onSelectCategory = { settingsRoute = it },
+                                activeGameName = activeGameName,
+                                activeTitleId = activeTitleId,
+                                readyGames = state.readyGames,
+                                onSelectReadyGame = viewModel::selectSettingsGame,
                             )
                             SettingsRoute.PROFILES -> ProfilesSettingsScreen(
                                 refreshTick = externalRefreshTick,
