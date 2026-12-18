@@ -738,7 +738,8 @@ static inline void chunk_check(void) {
     uint64_t in = g_stat_draws - g_chunk_d0;
     uint64_t lim = g_chunk_draws > 0 ? (g_nx && g_chunk_draws == 150 ? 300u : (uint64_t)g_chunk_draws) : 0;
     if (lim && in >= lim && vka_rp_split_ok(&S.rt, S.has_rt)) { vka_rp_end(); chunk(); return; }
-    int cp = VKA_ENV("DM_VK_CHUNK_PASS", VKA_CHUNK_PASS_DEFAULT);   // PEANUTS: the default above
+    int cp_def = (V.driver_id == VK_DRIVER_ID_ARM_PROPRIETARY || V.driver_id == VK_DRIVER_ID_MESA_PANVK) ? 0 : VKA_CHUNK_PASS_DEFAULT;
+    int cp = VKA_ENV("DM_VK_CHUNK_PASS", cp_def);   // PEANUTS: 0 on Mali/PanVK TBDR, VKA_CHUNK_PASS_DEFAULT elsewhere
     uint64_t cpl = cp > 0 ? (g_nx && cp == VKA_CHUNK_PASS_DEFAULT ? 600u : (uint64_t)cp) : 0;
     if (cpl && in >= cpl && vka_rp_open_for(&S.rt, S.has_rt)) {
         uint32_t w = 0, h = 0; int dep = vka_rp_depth(&w, &h);
