@@ -29,7 +29,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PageSize
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -68,9 +71,11 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -85,6 +90,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -104,8 +110,10 @@ import dev.nxnative.android.ui.state.LauncherViewModel
 import dev.nxnative.android.ui.theme.LocalPeanutsTheme
 import dev.nxnative.android.ui.theme.PeanutsTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import kotlin.math.absoluteValue
 
 interface LauncherActions {
     fun onAllowFilesAccess()
@@ -1044,7 +1052,52 @@ private fun SingleGameReadyStage(
 ) {
     val tokens = LocalPeanutsTheme.current
     val cfg = LocalUiConfig.current
-    val game = state.displayReadyGame ?: state.installedGame
+    val scope = rememberCoroutineScope()
+    val readyGames = state.readyGames
+    val multiGame = readyGames.size > 1
+
+    val fallbackGame = state.displayReadyGame ?: state.installedGame
+    val selectedIndex = if (multiGame) {
+        readyGames.indexOfFirst {
+            it.titleId.equals(fallbackGame?.titleId ?: state.selectedReadyTitleId, ignoreCase = true)
+        }.coerceAtLeast(0)
+    } else {
+        0
+    }
+
+    val pagerState = rememberPagerState(
+        initialPage = selectedIndex,
+        pageCount = { if (multiGame) readyGames.size else 1 },
+    )
+    var lastSettledPage by remember { mutableIntStateOf(selectedIndex) }
+
+    if (multiGame) {
+        LaunchedEffect(selectedIndex, readyGames.size) {
+            if (selectedIndex in readyGames.indices &&
+                selectedIndex != pagerState.currentPage &&
+                !pagerState.isScrollInProgress
+            ) {
+                lastSettledPage = selectedIndex
+                pagerState.animateScrollToPage(selectedIndex)
+            }
+        }
+        LaunchedEffect(pagerState.settledPage) {
+            val page = pagerState.settledPage
+            if (page != lastSettledPage) {
+                lastSettledPage = page
+                val settled = readyGames.getOrNull(page)
+                if (settled != null && !settled.titleId.equals(state.selectedReadyTitleId, ignoreCase = true)) {
+                    onSelectReadyGame(settled.titleId)
+                }
+            }
+        }
+    }
+
+    val game = if (multiGame) {
+        readyGames.getOrNull(pagerState.currentPage) ?: fallbackGame
+    } else {
+        fallbackGame
+    }
     val profile = state.activeProfile
 
     val title = game?.name?.ifBlank { null }
@@ -1054,8 +1107,6 @@ private fun SingleGameReadyStage(
         ?: profile?.titleId?.ifBlank { null }
         ?: cfg.targetTitleId
 
-    val iconBitmap by rememberGameIconBitmap(game?.iconPath ?: "", titleId, game?.gameDir ?: "")
-
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val wideLandscape = maxWidth >= 600.dp && maxWidth > maxHeight
         val coverSize = when {
@@ -1064,30 +1115,123 @@ private fun SingleGameReadyStage(
             posture.isDualPaneRecommended -> 190.dp
             else -> 250.dp
         }
+        val portraitPeek = ((maxWidth - coverSize) / 2).coerceAtLeast(24.dp)
 
-        val coverCard: @Composable () -> Unit = {
-            Box(contentAlignment = Alignment.TopEnd) {
+        @Composable
+        fun CoverTile(
+            entryTitle: String,
+            entryTitleId: String,
+            entryIconPath: String,
+            entryGameDir: String,
+            showBadge: Boolean,
+            modifier: Modifier = Modifier,
+        ) {
+            val bmp by rememberGameIconBitmap(entryIconPath, entryTitleId, entryGameDir)
+            Box(
+                modifier = modifier,
+                contentAlignment = Alignment.TopEnd,
+            ) {
                 GameThumbnail(
-                    bitmap = iconBitmap,
-                    title = title,
+                    bitmap = bmp,
+                    title = entryTitle,
                     size = coverSize,
                     cornerRadius = 24.dp,
                 )
-                Box(
-                    modifier = Modifier
-                        .padding(10.dp)
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(tokens.colors.statusReady),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Check,
-                        contentDescription = "Ready",
-                        tint = Color.Black,
-                        modifier = Modifier.size(18.dp),
-                    )
+                if (showBadge) {
+                    Box(
+                        modifier = Modifier
+                            .padding(10.dp)
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(tokens.colors.statusReady),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Check,
+                            contentDescription = "Ready",
+                            tint = Color.Black,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
+            }
+        }
+
+        val carouselDots: @Composable () -> Unit = {
+            if (multiGame) {
+                Row(
+                    modifier = Modifier.padding(top = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    readyGames.forEachIndexed { idx, _ ->
+                        val active = idx == pagerState.currentPage
+                        Box(
+                            modifier = Modifier
+                                .height(7.dp)
+                                .width(if (active) 22.dp else 7.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (active) tokens.colors.accent
+                                    else tokens.colors.textSecondary.copy(alpha = 0.35f),
+                                )
+                                .clickable {
+                                    scope.launch { pagerState.animateScrollToPage(idx) }
+                                },
+                        )
+                    }
+                }
+            }
+        }
+
+        val coverCarousel: @Composable (Dp) -> Unit = { horizontalPeek ->
+            if (multiGame) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    HorizontalPager(
+                        state = pagerState,
+                        contentPadding = PaddingValues(horizontal = horizontalPeek),
+                        pageSize = PageSize.Fixed(coverSize),
+                        pageSpacing = 16.dp,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { page ->
+                        val entry = readyGames[page]
+                        val pageOffset = (
+                            (pagerState.currentPage - page) + pagerState.currentPageOffsetFraction
+                            ).absoluteValue.coerceIn(0f, 1f)
+                        val scale = 0.84f + (1f - pageOffset) * 0.16f
+                        val alpha = 0.48f + (1f - pageOffset) * 0.52f
+                        CoverTile(
+                            entryTitle = entry.name.ifBlank { entry.titleId },
+                            entryTitleId = entry.titleId,
+                            entryIconPath = entry.iconPath,
+                            entryGameDir = entry.gameDir,
+                            showBadge = pageOffset < 0.35f,
+                            modifier = Modifier
+                                .graphicsLayer {
+                                    scaleX = scale
+                                    scaleY = scale
+                                    this.alpha = alpha
+                                }
+                                .clickable {
+                                    if (page != pagerState.currentPage) {
+                                        scope.launch { pagerState.animateScrollToPage(page) }
+                                    }
+                                },
+                        )
+                    }
+                    carouselDots()
+                }
+            } else {
+                CoverTile(
+                    entryTitle = title,
+                    entryTitleId = titleId,
+                    entryIconPath = game?.iconPath ?: "",
+                    entryGameDir = game?.gameDir ?: "",
+                    showBadge = true,
+                )
             }
         }
 
@@ -1191,67 +1335,44 @@ private fun SingleGameReadyStage(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 16.dp),
+                .padding(vertical = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            if (state.readyGames.size > 1) {
-                Row(
-                    modifier = Modifier
-                        .widthIn(max = 760.dp)
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(bottom = 18.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    state.readyGames.forEach { entry ->
-                        val selected = entry.titleId.equals(titleId, ignoreCase = true)
-                        Surface(
-                            onClick = { onSelectReadyGame(entry.titleId) },
-                            shape = RoundedCornerShape(12.dp),
-                            color = if (selected) tokens.colors.accent else tokens.colors.surfaceElevated,
-                            border = BorderStroke(
-                                1.dp,
-                                if (selected) tokens.colors.accent else tokens.colors.borderSubtle,
-                            ),
-                        ) {
-                            Text(
-                                text = entry.name.ifBlank { entry.titleId },
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                color = if (selected) Color.Black else tokens.colors.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                            )
-                        }
-                    }
-                }
-            }
-
             if (wideLandscape) {
                 Row(
                     modifier = Modifier
-                        .widthIn(max = 760.dp)
-                        .fillMaxWidth(),
+                        .widthIn(max = 820.dp)
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(28.dp),
+                    horizontalArrangement = Arrangement.spacedBy(24.dp),
                 ) {
-                    coverCard()
+                    Box(
+                        modifier = Modifier.width(if (multiGame) coverSize + 72.dp else coverSize),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        coverCarousel(36.dp)
+                    }
                     Box(modifier = Modifier.weight(1f)) {
                         infoAndActions(true)
                     }
                 }
             } else {
                 Column(
-                    modifier = Modifier
-                        .widthIn(max = 460.dp)
-                        .fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    coverCard()
+                    coverCarousel(portraitPeek)
                     Spacer(Modifier.height(20.dp))
-                    infoAndActions(false)
+                    Box(
+                        modifier = Modifier
+                            .widthIn(max = 460.dp)
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp),
+                    ) {
+                        infoAndActions(false)
+                    }
                 }
             }
         }
