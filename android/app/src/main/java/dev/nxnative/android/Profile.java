@@ -568,10 +568,21 @@ final class Profile {
     }
 
     private static List<Profile> all;
+    private static long allStamp = -1L;
 
-    /** The games this APK runs, in build.gradle's order (the first is the default) */
+    /** Clears the cached profile table after a runtime profile override import or reset. */
+    static synchronized void reload() {
+        all = null;
+        allStamp = -1L;
+    }
+
+    /** The games this APK runs, in build.gradle's order (the first is the default, or the imported override) */
     static synchronized List<Profile> all() {
-        if (all == null) all = kitAdded(parse(kitIndex(BuildConfig.NX_PROFILES)), BuildConfig.NX_PROFILES);   // PEANUTS: a remote APK's build kit index: a fix release's rows of this APK's games, and data-only games it adds
+        long stamp = ProfileOverride.versionStamp();
+        if (all == null || allStamp != stamp) {
+            all = kitAdded(parse(kitIndex(BuildConfig.NX_PROFILES)), BuildConfig.NX_PROFILES);   // PEANUTS: a remote APK's build kit index: a fix release's rows of this APK's games, and data-only games it adds
+            allStamp = stamp;
+        }
         return all;
     }
 
@@ -592,7 +603,7 @@ final class Profile {
     // PEANUTS end
 
     // PEANUTS begin: the build kit index (dev.peanuts.build.Kits.index), called by name so Profile compiles without Peanuts' classes (its JVM tests)
-    private static String kitIndex(String table) { return table; }
+    private static String kitIndex(String table) { return ProfileOverride.mergeTable(table); }
     // PEANUTS end
 
     /** This APK's profile of a title ID, null when it has none */

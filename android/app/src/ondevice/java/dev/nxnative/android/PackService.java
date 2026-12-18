@@ -1392,6 +1392,23 @@ public final class PackService extends Service {
         // PEANUTS: -PnxGenericHost=true ships one libnxhost.so for every title, not libnxhost_<title ID>.so; the worker process
         // (DM_UE_HOST) goes through the same host_preload() that loads the profile, so it needs DM_PROFILE_PATH/DM_PROFILE_SEED too, inherited from this process' env
         PackEngine.setenv("DM_UE_HOST_LIB", BuildConfig.NX_GENERIC_HOST ? "libnxhost.so" : "libnxhost_" + j.titleId() + ".so");
+        if (BuildConfig.NX_GENERIC_HOST && !engine.simulated()
+                && ProfileOverride.isActive(j.titleId())
+                && ProfileOverride.findProfileBin(j.titleId()) == null) {
+            File outBin = ProfileOverride.profileBinFile(j.titleId());
+            if (outBin != null) {
+                File tmpBin = new File(outBin.getParentFile(), outBin.getName() + ".tmp");
+                int prc = engine.run("dm/peanuts/profile/gen_runtime_profile.py",
+                        new String[] {"profile", j.titleId().toUpperCase(Locale.ROOT), tmpBin.getPath()}, log.getPath());
+                if (prc != 0 || !tmpBin.isFile() || tmpBin.length() == 0) {
+                    tmpBin.delete();
+                    return "Could not compile imported game profile (gen_runtime_profile.py rc=" + prc + ")";
+                }
+                Files.move(tmpBin.toPath(), outBin.toPath(),
+                        java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
         for (String kv : dev.peanuts.build.GenericProfile.envLines(this, j.titleId())) {
             int eq = kv.indexOf('='); PackEngine.setenv(kv.substring(0, eq), kv.substring(eq + 1));
         }

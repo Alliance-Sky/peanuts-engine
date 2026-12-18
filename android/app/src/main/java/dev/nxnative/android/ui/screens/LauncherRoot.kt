@@ -126,6 +126,8 @@ interface LauncherActions {
     fun onImportModZip()
     fun onImportPackZip()
     fun onImportPackFolder()
+    fun onImportProfile()
+    fun onResetProfile()
     fun onPickLsfgDll()
 }
 
@@ -482,8 +484,13 @@ private fun SingleGameSetupStage(
         ) {
             if (profile != null && profile.name.isNotBlank()) {
                 val targetDetail = buildString {
-                    append("Target: ")
+                    append(if (profile.isOverride) "Target (Imported): " else "Target: ")
                     append(profile.name)
+                    if (profile.isOverride) {
+                        append(" [")
+                        append(profile.titleId)
+                        append("]")
+                    }
                     if (state.updateRequired && profile.supportedVersionsLabel.isNotBlank()) {
                         append("  •  Update v")
                         append(profile.supportedVersionsLabel)
@@ -503,6 +510,46 @@ private fun SingleGameSetupStage(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
                     )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedButton(
+                    onClick = actions::onImportProfile,
+                    enabled = !setup.isVerifying && !state.buildProgress.isBuilding,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.FolderOpen,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (profile?.isOverride == true) "Replace Profile (.zip / game.tsv)" else "Import Profile (.zip / game.tsv)",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (profile?.isOverride == true) {
+                    FilledTonalButton(
+                        onClick = actions::onResetProfile,
+                        enabled = !setup.isVerifying && !state.buildProgress.isBuilding,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text("Reset")
+                    }
                 }
             }
 

@@ -123,8 +123,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 keysOk to fwOk
             }
 
-            val targetGame = if (cfg.targetTitleId.isNotBlank()) {
-                games.firstOrNull { it.titleId.equals(cfg.targetTitleId, ignoreCase = true) }
+            val effectiveTarget = profile?.titleId?.takeIf { it.isNotBlank() } ?: cfg.targetTitleId
+            val targetGame = if (effectiveTarget.isNotBlank()) {
+                games.firstOrNull { it.titleId.equals(effectiveTarget, ignoreCase = true) }
             } else {
                 games.firstOrNull()
             }
@@ -205,6 +206,32 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 } else {
                     state.buildProgress
                 },
+            )
+        }
+    }
+
+    fun clearGameSelections() {
+        _uiState.update { state ->
+            state.copy(
+                setup = state.setup.copy(
+                    isVerifying = false,
+                    verifyingLabel = "",
+                    gameFolderPath = "",
+                    gameFolderLabel = "",
+                    gameIsNupOrDump = false,
+                    gameIncludesSupportedUpdate = false,
+                    updateFolderPath = "",
+                    updateFolderLabel = "",
+                    dlcFolderPath = "",
+                    dlcFolderLabel = "",
+                    dlcCount = 0,
+                    gameError = "",
+                    updateError = "",
+                    dlcError = "",
+                    packPath = "",
+                    packLabel = "",
+                    packError = "",
+                ),
             )
         }
     }

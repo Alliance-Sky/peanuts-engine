@@ -16,6 +16,118 @@ import java.util.zip.ZipInputStream;
 public final class RuntimeShaderMap {
     private RuntimeShaderMap() {}
 
+    static boolean compilesAtRunTime(File profileDir, String titleId) throws IOException {
+        return !runtimeKeysFromFile(new File(profileDir, "shader_map.tsv")).isEmpty();
+    }
+
+    static int missing(File profileDir, String titleId, File library) throws IOException {
+        return missingKeys(runtimeKeysFromFile(new File(profileDir, "shader_map.tsv")), titleId, library);
+    }
+
+    static String captureKeys(File profileDir) throws IOException {
+        File gameTsv = new File(profileDir, "game.tsv");
+        if (!gameTsv.isFile()) return "";
+        try (BufferedReader r = java.nio.file.Files.newBufferedReader(gameTsv.toPath(), StandardCharsets.UTF_8)) {
+            for (String line; (line = r.readLine()) != null; ) {
+                String[] cols = line.split("	");
+                if (cols.length < 2 || !cols[0].equals("capture_keys")) continue;
+                String keys = cols[1].trim();
+                if (!keys.matches("[A-Za-z0-9:+~*/.,-]{1,256}")) throw new IOException("Invalid capture_keys in imported game.tsv");
+                return keys;
+            }
+        }
+        return "";
+    }
+
+    static boolean matchesBuild(File profileDir, java.util.List<String> actual) throws IOException {
+        File gameTsv = new File(profileDir, "game.tsv");
+        if (!gameTsv.isFile()) return false;
+        String primary = null;
+        java.util.Map<String, String[]> builds = new java.util.HashMap<>();
+        try (BufferedReader r = java.nio.file.Files.newBufferedReader(gameTsv.toPath(), StandardCharsets.UTF_8)) {
+            for (String line; (line = r.readLine()) != null; ) {
+                String[] cols = line.split("	");
+                if (cols.length > 1 && cols[0].equals("package")) primary = cols[1];
+                if (cols.length > 3 && cols[0].equals("build")) builds.put(cols[1], cols);
+            }
+        }
+        String[] expected = builds.get(primary);
+        if (expected == null) return false;
+        boolean checked = false;
+        for (int i = 3; i < expected.length; i++) {
+            String[] pair = expected[i].split("=", 2);
+            if (pair.length != 2 || pair[1].length() < 32) continue;
+            boolean found = false;
+            for (String value : actual) {
+                String[] a = value.split("=", 2);
+                if (a.length == 2 && a[0].equals(pair[0]) && a[1].length() >= 32 && a[1].substring(0, 32).equalsIgnoreCase(pair[1].substring(0, 32))) found = true;
+            }
+            if (!found) return false;
+            checked = true;
+        }
+        return checked;
+    }
+
+    static int missingStatic(File profileDir, String titleId, File library) throws IOException {
+        if (new File(profileDir, "shader_seen.tsv").isFile()) return 0;
+        File mapFile = new File(profileDir, "shader_map.tsv");
+        if (!mapFile.isFile()) return 0;
+        Set<Long> keys = new HashSet<>(), optional = new HashSet<>();
+        java.util.List<String[]> tagged = new java.util.ArrayList<>();
+        java.util.List<String> versions = new java.util.ArrayList<>();
+        String pkg = null;
+        File gameFile = new File(profileDir, "game.tsv");
+        if (gameFile.isFile()) {
+            try (BufferedReader r = java.nio.file.Files.newBufferedReader(gameFile.toPath(), StandardCharsets.UTF_8)) {
+                for (String line; (line = r.readLine()) != null; ) {
+                    String[] c = line.split("	", 2);
+                    if (c.length < 2) continue;
+                    if (c[0].trim().equals("package")) pkg = c[1].trim();
+                    if (c[0].trim().equals("shader_versions")) for (String v : c[1].trim().split("\s+")) if (v.matches("v[0-9]+")) versions.add(v);
+                }
+            }
+        }
+        try (BufferedReader r = java.nio.file.Files.newBufferedReader(mapFile.toPath(), StandardCharsets.UTF_8)) {
+            for (String line; (line = r.readLine()) != null; ) {
+                if (line.isEmpty() || line.startsWith("#") || line.startsWith("package	")) continue;
+                String[] cols = line.split("	");
+                if (cols.length >= 5 && cols[0].endsWith(".bin") && !cols[4].startsWith("/glslc_capture/")) {
+                    keys.add(Long.parseUnsignedLong(cols[3], 16));
+                    if (cols[4].startsWith("/v") || cols[4].contains("@v")) tagged.add(new String[] {cols[3], cols[4]});
+                }
+            }
+        }
+        File optFile = new File(profileDir, "shader_optional.tsv");
+        if (optFile.isFile()) {
+            try (BufferedReader r = java.nio.file.Files.newBufferedReader(optFile.toPath(), StandardCharsets.UTF_8)) {
+                for (String line; (line = r.readLine()) != null; ) {
+                    if (line.isEmpty() || line.startsWith("#") || line.startsWith("package	")) continue;
+                    String[] cols = line.split("	");
+                    if (cols.length >= 1) optional.add(Long.parseUnsignedLong(cols[0], 16));
+                }
+            }
+        }
+        keys.removeAll(optional);
+        if (pkg != null && versions.contains(pkg))
+            for (String v : versions) if (!v.equals(pkg)) for (String[] t : tagged) if (taggedWith(t[1], v)) keys.remove(Long.parseUnsignedLong(t[0], 16));
+        return missingKeys(keys, titleId, library);
+    }
+
+    private static Set<Long> runtimeKeysFromFile(File shaderMap) throws IOException {
+        Set<Long> keys = new HashSet<>();
+        if (!shaderMap.isFile()) return keys;
+        try (BufferedReader r = java.nio.file.Files.newBufferedReader(shaderMap.toPath(), StandardCharsets.UTF_8)) {
+            for (String line; (line = r.readLine()) != null; ) {
+                if (line.startsWith("#")) continue;
+                String[] cols = line.split("	");
+                if (cols.length >= 5 && cols[4].startsWith("/glslc_capture/")) {
+                    keys.add(Long.parseUnsignedLong(cols[3], 16));
+                }
+            }
+        }
+        return keys;
+    }
+
     static boolean compilesAtRunTime(InputStream tools, String titleId) throws IOException {
         return !runtimeKeys(tools, titleId).isEmpty();
     }

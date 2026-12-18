@@ -16,6 +16,7 @@ import java.util.Collections;
 import java.util.List;
 
 import dev.nxnative.android.BuildConfig;
+import dev.nxnative.android.ProfileOverride;
 
 /** Makes the generic host's per-title APK assets, and the game's pairs and recorded programs from tools.zip, available as ordinary files to the game and pack processes. */
 public final class GenericProfile {
@@ -39,19 +40,75 @@ public final class GenericProfile {
             installed = 0;
         }
 
+        ProfileOverride.init(c.getFilesDir());
+        boolean runtimeOverride = ProfileOverride.isActive(titleId);
+        long overrideStamp = runtimeOverride ? ProfileOverride.versionStamp() : 0L;
+
         File override = packDir == null ? null : new File(packDir, "profile.bin");
         File profile;
         if (override != null && override.isFile()) {
             try (InputStream in = new FileInputStream(override)) {
                 profile = install(in, new File(dir, titleId + ".mod.profile.bin"), 0);
             }
+        } else if (runtimeOverride) {
+            File ovBin = ProfileOverride.findProfileBin(titleId);
+            if (ovBin != null) {
+                File dest = new File(dir, titleId + ".override.profile.bin");
+                if (overrideStamp > 0 && dest.isFile() && dest.lastModified() == overrideStamp) {
+                    profile = dest;
+                } else {
+                    try (InputStream in = new FileInputStream(ovBin)) {
+                        profile = install(in, dest, overrideStamp);
+                    }
+                }
+            } else {
+                File fallback = asset(c, new File(dir, titleId + ".profile.bin"), installed, false);
+                if (fallback == null) {
+                    throw new IOException("Imported profile for " + titleId + " has no compiled profile.bin yet. Run Setup & Build (or include profile.bin in the profile zip).");
+                }
+                profile = fallback;
+            }
         } else {
             profile = asset(c, new File(dir, titleId + ".profile.bin"), installed, true);
         }
-        File seed = asset(c, new File(dir, titleId + ".seed"), installed, false);
-        File pairs = pairs(c, new File(dir, titleId + ".pairs"), installed, titleId, packDir);
-        File programs = asset(c, new File(dir, titleId + ".programs"), installed, false);
-        File manifest = manifest(c, new File(dir, titleId + ".manifest"), installed, titleId);
+
+        File seed;
+        File ovSeed = runtimeOverride ? ProfileOverride.seedFile(titleId) : null;
+        if (ovSeed != null) {
+            File dest = new File(dir, titleId + ".override.seed");
+            if (overrideStamp > 0 && dest.isFile() && dest.lastModified() == overrideStamp) {
+                seed = dest;
+            } else {
+                try (InputStream in = new FileInputStream(ovSeed)) {
+                    seed = install(in, dest, overrideStamp);
+                }
+            }
+        } else {
+            seed = asset(c, new File(dir, titleId + ".seed"), installed, false);
+        }
+
+        File pairs = runtimeOverride
+                ? overridePairs(c, new File(dir, titleId + ".override.pairs"), overrideStamp, installed, titleId, packDir)
+                : pairs(c, new File(dir, titleId + ".pairs"), installed, titleId, packDir);
+
+        File programs;
+        File ovPrograms = runtimeOverride ? ProfileOverride.programsFile(titleId) : null;
+        if (ovPrograms != null) {
+            File dest = new File(dir, titleId + ".override.programs");
+            if (overrideStamp > 0 && dest.isFile() && dest.lastModified() == overrideStamp) {
+                programs = dest;
+            } else {
+                try (InputStream in = new FileInputStream(ovPrograms)) {
+                    programs = install(in, dest, overrideStamp);
+                }
+            }
+        } else {
+            programs = asset(c, new File(dir, titleId + ".programs"), installed, false);
+        }
+
+        File manifest = runtimeOverride
+                ? overrideManifest(c, new File(dir, titleId + ".override.manifest"), overrideStamp, installed, titleId)
+                : manifest(c, new File(dir, titleId + ".manifest"), installed, titleId);
         return java.util.Arrays.asList("DM_PROFILE_PATH=" + profile.getPath(),
                 "DM_PROFILE_SEED=" + (seed != null && seed.length() > 0 ? seed.getPath() : ""),
                 "DM_PROFILE_PAIRS=" + (pairs != null && pairs.length() > 0 ? pairs.getPath() : ""),
@@ -74,6 +131,34 @@ public final class GenericProfile {
         try (InputStream in = stream) {
             return install(in, dest, installed);
         }
+    }
+
+    private static File overridePairs(Context c, File dest, long overrideStamp, long installed, String titleId, File packDir) throws IOException {
+        File sp = ProfileOverride.file(titleId, "shader_pairs.tsv");
+        File pp = ProfileOverride.file(titleId, "pso_pairs.tsv");
+        if (sp == null && pp == null) {
+            return pairs(c, new File(dest.getParentFile(), titleId + ".pairs"), installed, titleId, packDir);
+        }
+        if (overrideStamp > 0 && dest.isFile() && dest.lastModified() == overrideStamp) return dest;
+        byte[] bytes;
+        try (InputStream s1 = sp != null ? new FileInputStream(sp) : null;
+             InputStream s2 = pp != null ? new FileInputStream(pp) : null) {
+            bytes = ProfilePairs.of(s1, s2);
+        }
+        return install(new ByteArrayInputStream(bytes), dest, overrideStamp);
+    }
+
+    private static File overrideManifest(Context c, File dest, long overrideStamp, long installed, String titleId) throws IOException {
+        File mf = ProfileOverride.file(titleId, "pso_manifest.tsv");
+        if (mf == null) {
+            return manifest(c, new File(dest.getParentFile(), titleId + ".manifest"), installed, titleId);
+        }
+        if (overrideStamp > 0 && dest.isFile() && dest.lastModified() == overrideStamp) return dest;
+        byte[] bytes;
+        try (InputStream in = new FileInputStream(mf)) {
+            bytes = ProfileManifest.of(in, null);
+        }
+        return install(new ByteArrayInputStream(bytes), dest, overrideStamp);
     }
 
     private static File pairs(Context c, File dest, long installed, String titleId, File packDir) throws IOException {

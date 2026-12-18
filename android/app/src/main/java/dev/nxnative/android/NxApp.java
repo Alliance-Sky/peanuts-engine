@@ -7,6 +7,7 @@ public final class NxApp extends Application {
     @Override public void onCreate() {
         super.onCreate();
         PathUtil.app = this;   // a picked folder on an SD card or USB drive: its mount from StorageManager (PathUtil.listedMount)
+        ProfileOverride.init(getFilesDir());
         PickedNup.install(this);
     }
 }

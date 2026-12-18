@@ -219,8 +219,12 @@ final class PackCheck {
      * dm/tools/*.py, dm/tools/rewriter_equiv/* and dm/games/&lt;id&gt;/{patches.py,patches.tsv,game.tsv} from assets/pack/tools.zip; null without it (-PnxPackEngine=fake).
      * A remote tools.zip has each game's game.tsv and patches.py only: codeNow takes the rest from the game's kit
      */
+    private static long toolsStamp = -1L;
+
     private static synchronized Map<String, byte[]> tools(Context c) {
-        if (tools != null) return tools;
+        ProfileOverride.init(c.getFilesDir());
+        long stamp = ProfileOverride.versionStamp();
+        if (tools != null && toolsStamp == stamp) return tools;
         Map<String, byte[]> out = new HashMap<>();
         try (InputStream in = c.getAssets().open("pack/tools.zip"); ZipInputStream z = new ZipInputStream(in)) {
             ZipEntry e;
@@ -233,7 +237,19 @@ final class PackCheck {
         } catch (IOException e) {
             return null;
         }
+        String ovId = ProfileOverride.activeTitleId();
+        if (!ovId.isEmpty()) {
+            for (String fn : new String[] {"patches.py", "patches.tsv", "game.tsv"}) {
+                File f = ProfileOverride.file(ovId, fn);
+                if (f != null) {
+                    try (InputStream fin = new java.io.FileInputStream(f)) {
+                        out.put("dm/games/" + ovId + "/" + fn, Streams.readAll(fin));
+                    } catch (IOException ignored) {}
+                }
+            }
+        }
         tools = out;
+        toolsStamp = stamp;
         return tools;
     }
 }

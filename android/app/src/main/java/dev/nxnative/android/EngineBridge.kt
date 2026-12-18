@@ -43,6 +43,7 @@ data class ActiveProfileInfo(
     val supportedVersionsLabel: String,
     val requiresUpdate: Boolean,
     val requiresFirmwareFonts: Boolean,
+    val isOverride: Boolean = false,
 )
 
 data class GlobalSettingsSnapshot(
@@ -68,7 +69,8 @@ object EngineBridge {
 
     @JvmStatic
     fun resolveActiveProfileSpec(targetTitleId: String?): SetupValidator.ProfileSpec? {
-        val target = targetTitleId?.trim().orEmpty()
+        val overrideId = ProfileOverride.activeTitleId()
+        val target = if (overrideId.isNotEmpty()) overrideId else targetTitleId?.trim().orEmpty()
         val prof = if (target.isNotEmpty()) {
             Profile.of(target.uppercase()) ?: Profile.all().firstOrNull()
         } else {
@@ -92,6 +94,7 @@ object EngineBridge {
             supportedVersionsLabel = spec.versionsDescription(),
             requiresUpdate = spec.requiresUpdate,
             requiresFirmwareFonts = spec.requiresFirmwareFonts,
+            isOverride = ProfileOverride.isActive(spec.titleId),
         )
     }
 

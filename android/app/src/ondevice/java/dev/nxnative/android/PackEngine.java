@@ -100,6 +100,7 @@ final class PackNative {
         File r;
         try {
             r = start();
+            ProfileOverride.overlayIntoRepo(new File(r, "repo"));
         } catch (IOException | RuntimeException | UnsatisfiedLinkError e) {
             Log.e(TAG, "the packer did not start", e);
             log(logPath, "[RED] the packer did not start: " + e + "\n");
@@ -113,7 +114,11 @@ final class PackNative {
     }
 
     /** The repository's tools as unpacked from the APK (starts the packer when it has not started in this process) */
-    static File repo() throws IOException { return new File(start(), "repo"); }
+    static File repo() throws IOException {
+        File repo = new File(start(), "repo");
+        ProfileOverride.overlayIntoRepo(repo);
+        return repo;
+    }
 
     static void packInterrupt() {
         if (!loaded) return;

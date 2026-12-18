@@ -136,6 +136,13 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
             }
     );
 
+    private final ActivityResultLauncher<String[]> pickProfileFile = registerForActivityResult(
+            new ActivityResultContracts.OpenDocument(),
+            uri -> {
+                if (uri != null) importProfileFromUriAsync(uri);
+            }
+    );
+
     private final ActivityResultLauncher<Uri> pickPackFolder = registerForActivityResult(
             new ActivityResultContracts.OpenDocumentTree(),
             uri -> {
@@ -427,6 +434,99 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
             return;
         }
         pickPackFolder.launch(null);
+    }
+
+    @Override
+    public void onImportProfile() {
+        if (building || packImporting) {
+            rejectRow("pack", "Wait for the current build or import to finish.");
+            return;
+        }
+        pickProfileFile.launch(new String[]{
+                "application/zip",
+                "application/x-zip-compressed",
+                "text/tab-separated-values",
+                "text/plain",
+                "application/octet-stream",
+                "*/*"
+        });
+    }
+
+    @Override
+    public void onResetProfile() {
+        if (building || packImporting) {
+            rejectRow("pack", "Wait for the current build or import to finish.");
+            return;
+        }
+        io.execute(() -> {
+            try {
+                ProfileOverride.clear(getFilesDir());
+                clearSelectedGameInputs();
+                runOnUiThread(() -> {
+                    if (uiHandle != null) {
+                        uiHandle.clearGameSelections();
+                        uiHandle.setBuildProgress(false, false, 0, "Restored APK default game profile.", false);
+                        uiHandle.requestRefresh();
+                    }
+                    android.widget.Toast.makeText(this, "Restored APK default game profile", android.widget.Toast.LENGTH_SHORT).show();
+                });
+            } catch (Exception e) {
+                String msg = e.getMessage() != null ? e.getMessage() : "Could not reset profile.";
+                runOnUiThread(() -> {
+                    if (uiHandle != null) uiHandle.setBuildProgress(false, false, 0, msg, true);
+                    android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private void clearSelectedGameInputs() {
+        selectedGameFolder = null;
+        selectedBaseInput = null;
+        selectedBaseTitleId = "";
+        selectedBaseAppId = "";
+        selectedBaseName = "";
+        selectedBaseIsNupOrDump = false;
+        selectedBaseIncludesUpdate = false;
+        selectedUpdateFolder = null;
+        selectedUpdateFile = null;
+        selectedDlcFolder = null;
+        selectedDlcFiles = new ArrayList<>();
+    }
+
+    private void importProfileFromUriAsync(Uri uri) {
+        runOnUiThread(() -> {
+            if (uiHandle != null) uiHandle.setVerifying(true, "Importing game profile...");
+        });
+        io.execute(() -> {
+            try {
+                String displayName = queryDisplayName(uri);
+                ProfileOverride.ImportResult res;
+                try (java.io.InputStream in = getContentResolver().openInputStream(uri)) {
+                    if (in == null) throw new java.io.IOException("Could not open selected profile file.");
+                    res = ProfileOverride.importStream(getFilesDir(), in, displayName);
+                }
+                clearSelectedGameInputs();
+                String status = "Active profile overridden: " + res.name + " (" + res.titleId + ")";
+                runOnUiThread(() -> {
+                    if (uiHandle != null) {
+                        uiHandle.clearGameSelections();
+                        uiHandle.setBuildProgress(false, false, 0, status, false);
+                        uiHandle.requestRefresh();
+                    }
+                    android.widget.Toast.makeText(this, status, android.widget.Toast.LENGTH_LONG).show();
+                });
+            } catch (Exception e) {
+                String msg = e.getMessage() != null ? e.getMessage() : "Could not import game profile.";
+                runOnUiThread(() -> {
+                    if (uiHandle != null) {
+                        uiHandle.setVerifying(false, "");
+                        uiHandle.setBuildProgress(false, false, 0, msg, true);
+                    }
+                    android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show();
+                });
+            }
+        });
     }
 
     @Override

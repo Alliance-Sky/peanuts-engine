@@ -73,18 +73,29 @@ final class RuntimeShaders {
      * and those no game run can capture
      */
     static boolean compilesAtRunTime(Context c, String titleId) throws IOException {
+        dev.nxnative.android.ProfileOverride.init(c.getFilesDir());
+        File ovDir = dev.nxnative.android.ProfileOverride.activeDir(titleId);
+        if (ovDir != null) return RuntimeShaderMap.compilesAtRunTime(ovDir, titleId);
         // PackEngine has no repo() method; PackNative.repo() also starts CPython and belongs in :pack only.
         return RuntimeShaderMap.compilesAtRunTime(c.getAssets().open("pack/tools.zip"), titleId);
     }
 
     static int missingInPack(Context c, String titleId, File pack) throws IOException {
         File library = new File(pack, "shaders/v-" + dev.nxnative.android.BuildConfig.NX_DMSH_VK_CHAIN + "/dmsh_vk.lib");
+        dev.nxnative.android.ProfileOverride.init(c.getFilesDir());
+        File ovDir = dev.nxnative.android.ProfileOverride.activeDir(titleId);
+        if (ovDir != null) return RuntimeShaderMap.missing(ovDir, titleId, library);
         return RuntimeShaderMap.missing(c.getAssets().open("pack/tools.zip"), titleId, library);
     }
 
     /** The buttons the title's capture boot presses (RuntimeShaderMap.captureKeys), "" for none or an APK without the profile */
     static String captureKeys(Context c, String titleId) {
-        try { return RuntimeShaderMap.captureKeys(c.getAssets().open("pack/tools.zip"), titleId); }
+        try {
+            dev.nxnative.android.ProfileOverride.init(c.getFilesDir());
+            File ovDir = dev.nxnative.android.ProfileOverride.activeDir(titleId);
+            if (ovDir != null) return RuntimeShaderMap.captureKeys(ovDir);
+            return RuntimeShaderMap.captureKeys(c.getAssets().open("pack/tools.zip"), titleId);
+        }
         catch (IOException e) { Log.w(TAG, "capture: no capture keys for " + titleId + " (" + e.getMessage() + ")"); return ""; }
     }
 
