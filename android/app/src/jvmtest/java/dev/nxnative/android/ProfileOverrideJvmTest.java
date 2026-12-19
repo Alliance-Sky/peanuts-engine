@@ -143,6 +143,7 @@ public final class ProfileOverrideJvmTest {
 
             // 6. overlayIntoRepo copies ALL imported profiles simultaneously
             File repoDir = new File(tmp, "repo");
+            check(repoDir.mkdirs(), "mkdir repoDir");
             ProfileOverride.overlayIntoRepo(repoDir);
             check(new File(repoDir, "dm/games/" + idA + "/game.tsv").isFile(), "overlay A game.tsv");
             check(new File(repoDir, "dm/games/" + idB + "/game.tsv").isFile(), "overlay B game.tsv");
