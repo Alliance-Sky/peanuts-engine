@@ -64,6 +64,9 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
     private volatile boolean building = false;
     private volatile boolean buildPaused = false;
     private volatile int activeBuildId = 0;
+    private volatile boolean gameLaunching = false;
+    private volatile long lastLaunchAttemptMs = 0L;
+    private volatile long lastResumeRefreshMs = 0L;
     private volatile int lastPercent = 0;
     private volatile int lastStep = 0;
     private volatile int lastStepPercent = -1;
@@ -260,6 +263,11 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
             }
     );
 
+    private final ActivityResultLauncher<String> requestNotificationPermission = registerForActivityResult(
+            new ActivityResultContracts.RequestPermission(),
+            granted -> {}
+    );
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         EdgeToEdge.enable(
@@ -331,9 +339,21 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
     @Override
     protected void onResume() {
         super.onResume();
+        gameLaunching = false;
+        BuildPipeline.front(true);
         BuildPipeline.resume(this);
         reattachRunningBuild();
-        if (uiHandle != null) uiHandle.requestRefresh();
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (uiHandle != null && (building || now - lastResumeRefreshMs >= 1500L)) {
+            lastResumeRefreshMs = now;
+            uiHandle.requestRefresh();
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        BuildPipeline.front(false);
+        super.onPause();
     }
 
     @Override
@@ -346,16 +366,20 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
     }
 
     private void syncBuildWaitState() {
-        if (building && BuildPipeline.held() && uiHandle != null) {
+        if (!building || uiHandle == null) return;
+        if (BuildPipeline.held()) {
             buildPaused = true;
             uiHandle.setBuildProgress(true, true, false, lastPercent, lastStep, lastStepPercent, "Paused", "Build paused", false);
             return;
         }
         String wait = BuildPipeline.waitReason();
-        if (building && !buildPaused && wait != null && uiHandle != null) {
+        int waitingId = BuildPipeline.waitingFor();
+        if (wait != null && (waitingId == 0 || activeBuildId == 0 || waitingId == activeBuildId)) {
             String msg = dev.peanuts.build.BuildQueue.waitText(wait);
             if (msg == null || msg.isEmpty()) msg = "Waiting (" + wait + ")...";
-            uiHandle.setBuildProgress(true, false, false, lastPercent, lastStep, lastStepPercent, msg, msg, false);
+            uiHandle.setBuildProgress(true, false, false, lastPercent, lastStep, lastStepPercent, "Waiting", msg, false);
+        } else if (!buildPaused) {
+            uiHandle.setBuildProgress(true, false, false, lastPercent, lastStep, lastStepPercent, lastEtaText, "", false);
         }
     }
 
@@ -535,6 +559,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
         building = false;
         buildPaused = false;
         activeBuildId = 0;
+        lastBuildRequest = null;
         if (uiHandle != null) {
             uiHandle.setBuildProgress(false, false, false, 0, 0, -1, "", "Build stopped.", false);
         }
@@ -603,6 +628,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                 boolean defReady = defSpec != null && EngineBridge.isGameReady(this, defSpec.titleId);
                 String defId = defSpec != null ? defSpec.titleId : "";
                 runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
                     if (uiHandle != null) {
                         uiHandle.clearGameSelections();
                         uiHandle.setBuildProgress(false, false, 0, "Setup target set to APK default (imported profiles stay active).", false);
@@ -615,6 +641,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
             } catch (Exception e) {
                 String msg = e.getMessage() != null ? e.getMessage() : "Could not reset profile.";
                 runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
                     if (uiHandle != null) uiHandle.setBuildProgress(false, false, 0, msg, true);
                     android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show();
                 });
@@ -637,6 +664,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                         ? "Selected ready game: " + switched.name + " (" + switched.titleId + ")"
                         : "Setup target: " + switched.name + " (" + switched.titleId + ")";
                 runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
                     if (uiHandle != null) {
                         uiHandle.clearGameSelections();
                         uiHandle.setBuildProgress(false, false, 0, msg, false);
@@ -649,6 +677,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
             } catch (Exception e) {
                 String msg = e.getMessage() != null ? e.getMessage() : "Could not switch profile.";
                 runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
                     if (uiHandle != null) uiHandle.setBuildProgress(false, false, 0, msg, true);
                     android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_LONG).show();
                 });
@@ -1197,6 +1226,10 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
             onAllowFilesAccess();
             return;
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestNotificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS);
+        }
         File gameFolder = selectedGameFolder;
         if (gameFolder == null || !gameFolder.isDirectory()) {
             rejectRow("game", "Select a verified Game Folder first.");
@@ -1365,6 +1398,10 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
             onAllowFilesAccess();
             return;
         }
+        long nowMs = android.os.SystemClock.elapsedRealtime();
+        if (gameLaunching || nowMs - lastLaunchAttemptMs < 800L) return;
+        gameLaunching = true;
+        lastLaunchAttemptMs = nowMs;
         io.execute(() -> {
             String packPath = g.packDir;
             boolean modsNotReady = false;
@@ -1392,6 +1429,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
             File packCheck = resolvedPack != null ? new File(resolvedPack) : null;
             if (!gameCheck.exists() || packCheck == null || !packCheck.isDirectory()) {
                 runOnUiThread(() -> {
+                    gameLaunching = false;
                     if (isFinishing() || isDestroyed()) return;
                     Toast.makeText(this, "Game files or built pack are missing. Rebuild from Setup.", Toast.LENGTH_LONG).show();
                     if (uiHandle != null) uiHandle.requestRefresh();
@@ -1399,15 +1437,23 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                 return;
             }
             runOnUiThread(() -> {
-                if (isFinishing() || isDestroyed()) return;
+                if (isFinishing() || isDestroyed()) {
+                    gameLaunching = false;
+                    return;
+                }
                 if (warnMods) {
                     new AlertDialog.Builder(this)
                             .setTitle("Code mods are not built yet")
                             .setMessage(ModdedBuild.withoutModsWarning(g.name))
-                            .setPositiveButton("Play without mods", (d, w) -> startWithDriver(g, resolvedPack))
-                            .setNegativeButton("Cancel", null)
+                            .setPositiveButton("Play without mods", (d, w) -> {
+                                gameLaunching = false;
+                                startWithDriver(g, resolvedPack);
+                            })
+                            .setNegativeButton("Cancel", (d, w) -> gameLaunching = false)
+                            .setOnCancelListener(d -> gameLaunching = false)
                             .show();
                 } else {
+                    gameLaunching = false;
                     startWithDriver(g, resolvedPack);
                 }
             });
@@ -1424,8 +1470,11 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                 .putExtra("name", g.name != null ? g.name : "")
                 .putExtra("game", g.gameDir)
                 .putExtra("pack", packPath);
+        boolean gameAlreadyRunning = GameReturn.processAlive(this, ":game", -1);
         if (Screens.startGame(this, i)) {
-            GameReturn.remember(this, g.titleId, g.name, g.gameDir, packPath);
+            if (!gameAlreadyRunning) {
+                GameReturn.remember(this, g.titleId, g.name, g.gameDir, packPath);
+            }
         } else {
             Toast.makeText(this, "Could not launch game activity.", Toast.LENGTH_LONG).show();
         }
@@ -1719,6 +1768,10 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
     private void handleIncomingIntent(Intent raw) {
         if (raw == null) return;
         if (GameReturn.back(this, raw)) return;
+        if (raw.getBooleanExtra(BuildPipeline.OPEN_BUILDS, false)) {
+            reattachRunningBuild();
+            return;
+        }
         String frontendGame = raw.getStringExtra("frontend_game");
         if (frontendGame != null && !frontendGame.isEmpty()) {
             File dir = new File(frontendGame);
@@ -1738,7 +1791,15 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
         GpuDriver.fromIntent(this, i);
         String gamePath = i.getStringExtra("game");
         if (gamePath == null || gamePath.isEmpty()) return false;
+        if (!hasAllFilesAccess()) {
+            Log.e("nxnative", "handleAdbIntent: missing all files access");
+            return false;
+        }
         File dir = new File(gamePath);
+        if (!dir.exists()) {
+            Log.e("nxnative", "handleAdbIntent: game path does not exist: " + gamePath);
+            return false;
+        }
         io.execute(() -> {
             try {
                 String id = Pack.playableIdOf(dir);
@@ -1787,10 +1848,10 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
         if (stage == BuildHistory.SHADERS) return 3;
         if (stage == BuildHistory.FINISH || stage == BuildHistory.COMPANION) return 4;
         if (detail != null) {
-            String d = detail.toLowerCase();
+            String d = detail.toLowerCase(Locale.ROOT);
             if (d.contains("finish")) return 4;
             if (d.contains("making shader")) return 3;
-            if (d.contains("finding") || d.contains("shader")) return 2;
+            if (d.contains("finding") || d.contains("scanning shader") || d.contains("shader scan")) return 2;
             if (d.contains("convert")) return 1;
         }
         return 0;
@@ -1842,7 +1903,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                 double frac = BuildPipeline.stageFraction();
                 int stepPct = frac >= 0
                         ? Math.max(0, Math.min(99, (int) Math.round(frac * 100.0)))
-                        : ("import".equals(step) ? Math.max(0, Math.min(99, percent)) : -1);
+                        : -1;
                 String eta = formatEtaText(BuildPipeline.leftMs());
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed() || !building || buildPaused || BuildPipeline.held()) return;

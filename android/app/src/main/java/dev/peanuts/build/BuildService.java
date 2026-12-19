@@ -1197,7 +1197,7 @@ public final class BuildService extends Service {
         log("runtime shaders: " + need + " missing from the pack of " + name + ": capturing");
         int before = RuntimeShaders.captured(RuntimeShaders.captureDir(work));   // captures an earlier build already made
         boolean enough = new RuntimeShaders(this).capture(r.titleId, work, dump, pack, need, (pct, detail) -> progress("prepare", percent.at(BuildPercent.CAPTURE, pct / 100.0, SystemClock.elapsedRealtime()), detail), () -> cancelled);
-        if (cancelled) throw new IOException("Build cancelled.");
+        if (cancelled) throw new BuildListener.Failure("Build cancelled.", BuildListener.CANCELLED);
         if (!enough) {
             int have = RuntimeShaders.captured(RuntimeShaders.captureDir(work));
             if (have == 0) throw new IOException(String.format(Locale.ROOT, "Finishing graphics setup stopped before it got any of the %,d shaders it needs. ", need) + Prepare.RETRY_SHARE);
