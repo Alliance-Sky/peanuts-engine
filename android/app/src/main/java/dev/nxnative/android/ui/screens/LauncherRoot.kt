@@ -501,6 +501,7 @@ private fun SingleGameSetupStage(
     val setup = state.setup
     val build = state.buildProgress
     val profile = state.activeProfile
+    val rowsEnabled = !setup.isVerifying && !build.isBuilding && !build.isPaused
 
     val updateSubtitle = when {
         setup.updateError.isNotBlank() -> setup.updateError
@@ -608,6 +609,7 @@ private fun SingleGameSetupStage(
                 },
                 completed = setup.hasAllFilesAccess,
                 required = true,
+                enabled = rowsEnabled,
                 onClick = actions::onAllowFilesAccess,
             )
 
@@ -620,6 +622,7 @@ private fun SingleGameSetupStage(
                     "Skip creating a .nup copy and load NSP/XCI directly"
                 },
                 checked = directNsp,
+                enabled = rowsEnabled,
                 onCheckedChange = {
                     directNsp = it
                     SettingsBridge.setDirectNsp(context, it)
@@ -639,6 +642,7 @@ private fun SingleGameSetupStage(
                 completed = setup.hasProdKeys,
                 isError = setup.keysError.isNotBlank(),
                 required = !setup.gameIsNupOrDump,
+                enabled = rowsEnabled,
                 onClick = actions::onSelectProdKeys,
             )
 
@@ -655,6 +659,7 @@ private fun SingleGameSetupStage(
                 completed = setup.hasFirmware,
                 isError = setup.firmwareError.isNotBlank(),
                 required = profile?.requiresFirmwareFonts == true,
+                enabled = rowsEnabled,
                 onClick = actions::onSelectFirmware,
             )
 
@@ -673,6 +678,7 @@ private fun SingleGameSetupStage(
                 completed = setup.gameFolderPath.isNotBlank() && setup.gameError.isBlank(),
                 isError = setup.gameError.isNotBlank(),
                 required = true,
+                enabled = rowsEnabled,
                 onClick = actions::onSelectGameFolder,
             )
 
@@ -685,6 +691,7 @@ private fun SingleGameSetupStage(
                     setup.gameIsNupOrDump,
                 isError = setup.updateError.isNotBlank(),
                 required = state.updateRequired,
+                enabled = rowsEnabled,
                 onClick = actions::onSelectUpdateFolder,
             )
 
@@ -701,6 +708,7 @@ private fun SingleGameSetupStage(
                 completed = setup.dlcFolderPath.isNotBlank() && setup.dlcError.isBlank(),
                 isError = setup.dlcError.isNotBlank(),
                 required = false,
+                enabled = rowsEnabled,
                 onClick = actions::onSelectDlcFolder,
             )
 
@@ -718,6 +726,7 @@ private fun SingleGameSetupStage(
                 completed = setup.packPath.isNotBlank() && setup.packError.isBlank(),
                 isError = setup.packError.isNotBlank(),
                 required = false,
+                enabled = rowsEnabled,
                 onClick = { showPackImportDialog = true },
             )
 
@@ -1441,21 +1450,24 @@ private fun SetupToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
+    enabled: Boolean = true,
     onCheckedChange: (Boolean) -> Unit,
 ) {
     val tokens = LocalPeanutsTheme.current
     var isFocused by remember { mutableStateOf(false) }
+    val contentAlpha = if (enabled) 1f else 0.45f
     val borderColor = when {
-        isFocused -> tokens.colors.accent
-        checked -> tokens.colors.statusReady.copy(alpha = 0.45f)
+        isFocused && enabled -> tokens.colors.accent
+        checked -> tokens.colors.statusReady.copy(alpha = 0.45f * contentAlpha)
         else -> tokens.colors.borderSubtle
     }
-    val tint = if (checked) tokens.colors.statusReady else tokens.colors.accent
+    val tint = (if (checked) tokens.colors.statusReady else tokens.colors.accent).copy(alpha = contentAlpha)
     Surface(
         onClick = { onCheckedChange(!checked) },
+        enabled = enabled,
         shape = MaterialTheme.shapes.medium,
-        color = if (isFocused) tokens.colors.surfaceElevated else tokens.colors.surface,
-        border = BorderStroke(if (isFocused) 2.dp else 1.dp, borderColor),
+        color = if (isFocused && enabled) tokens.colors.surfaceElevated else tokens.colors.surface,
+        border = BorderStroke(if (isFocused && enabled) 2.dp else 1.dp, borderColor),
         modifier = Modifier
             .fillMaxWidth()
             .onFocusChanged { isFocused = it.isFocused },
@@ -1467,10 +1479,10 @@ private fun SetupToggleRow(
         ) {
             Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleSmall, color = tokens.colors.textPrimary)
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = tokens.colors.textSecondary)
+                Text(title, style = MaterialTheme.typography.titleSmall, color = tokens.colors.textPrimary.copy(alpha = contentAlpha))
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = tokens.colors.textSecondary.copy(alpha = contentAlpha))
             }
-            Switch(checked = checked, onCheckedChange = onCheckedChange)
+            Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
         }
     }
 }
@@ -1483,23 +1495,26 @@ private fun SetupItemRow(
     completed: Boolean,
     isError: Boolean = false,
     required: Boolean,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     val tokens = LocalPeanutsTheme.current
     var isFocused by remember { mutableStateOf(false) }
+    val contentAlpha = if (enabled) 1f else 0.45f
     val borderColor = when {
-        isFocused -> tokens.colors.accent
-        isError -> tokens.colors.statusError.copy(alpha = 0.75f)
-        completed -> tokens.colors.statusReady.copy(alpha = 0.45f)
+        isFocused && enabled -> tokens.colors.accent
+        isError -> tokens.colors.statusError.copy(alpha = 0.75f * contentAlpha)
+        completed -> tokens.colors.statusReady.copy(alpha = 0.45f * contentAlpha)
         else -> tokens.colors.borderSubtle
     }
     val tint = when {
         isError -> tokens.colors.statusError
         completed -> tokens.colors.statusReady
         else -> tokens.colors.accent
-    }
+    }.copy(alpha = contentAlpha)
     Surface(
         onClick = onClick,
+        enabled = enabled,
         shape = MaterialTheme.shapes.medium,
         color = if (isFocused) tokens.colors.surfaceElevated else tokens.colors.surface,
         border = BorderStroke(if (isFocused) 2.dp else 1.dp, borderColor),

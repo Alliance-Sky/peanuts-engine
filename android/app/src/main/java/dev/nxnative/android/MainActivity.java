@@ -201,6 +201,17 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
     );
 
     private static final String STATE_PENDING_EXPORT_SAVE_PATH = "pending_export_save_path";
+    private static final String STATE_SELECTED_GAME_FOLDER = "selected_game_folder";
+    private static final String STATE_SELECTED_BASE_INPUT = "selected_base_input";
+    private static final String STATE_SELECTED_BASE_TITLE_ID = "selected_base_title_id";
+    private static final String STATE_SELECTED_BASE_APP_ID = "selected_base_app_id";
+    private static final String STATE_SELECTED_BASE_NAME = "selected_base_name";
+    private static final String STATE_SELECTED_BASE_IS_NUP = "selected_base_is_nup_or_dump";
+    private static final String STATE_SELECTED_BASE_INC_UPD = "selected_base_includes_update";
+    private static final String STATE_SELECTED_UPDATE_FOLDER = "selected_update_folder";
+    private static final String STATE_SELECTED_UPDATE_FILE = "selected_update_file";
+    private static final String STATE_SELECTED_DLC_FOLDER = "selected_dlc_folder";
+    private static final String STATE_IMPORTED_PACK_DIR = "imported_pack_dir";
     private String pendingExportSavePath;
 
     private final ActivityResultLauncher<String> createSaveZip = registerForActivityResult(
@@ -258,6 +269,17 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
         super.onCreate(savedInstanceState);
         if (savedInstanceState != null) {
             pendingExportSavePath = savedInstanceState.getString(STATE_PENDING_EXPORT_SAVE_PATH);
+            selectedGameFolder = fileFromState(savedInstanceState, STATE_SELECTED_GAME_FOLDER);
+            selectedBaseInput = fileFromState(savedInstanceState, STATE_SELECTED_BASE_INPUT);
+            selectedBaseTitleId = savedInstanceState.getString(STATE_SELECTED_BASE_TITLE_ID, "");
+            selectedBaseAppId = savedInstanceState.getString(STATE_SELECTED_BASE_APP_ID, "");
+            selectedBaseName = savedInstanceState.getString(STATE_SELECTED_BASE_NAME, "");
+            selectedBaseIsNupOrDump = savedInstanceState.getBoolean(STATE_SELECTED_BASE_IS_NUP, false);
+            selectedBaseIncludesUpdate = savedInstanceState.getBoolean(STATE_SELECTED_BASE_INC_UPD, false);
+            selectedUpdateFolder = fileFromState(savedInstanceState, STATE_SELECTED_UPDATE_FOLDER);
+            selectedUpdateFile = fileFromState(savedInstanceState, STATE_SELECTED_UPDATE_FILE);
+            selectedDlcFolder = fileFromState(savedInstanceState, STATE_SELECTED_DLC_FOLDER);
+            importedPackDir = fileFromState(savedInstanceState, STATE_IMPORTED_PACK_DIR);
         }
 
         uiHandle = PeanutsUiHost.attach(this, this);
@@ -278,6 +300,30 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
         if (pendingExportSavePath != null) {
             outState.putString(STATE_PENDING_EXPORT_SAVE_PATH, pendingExportSavePath);
         }
+        putFileState(outState, STATE_SELECTED_GAME_FOLDER, selectedGameFolder);
+        putFileState(outState, STATE_SELECTED_BASE_INPUT, selectedBaseInput);
+        outState.putString(STATE_SELECTED_BASE_TITLE_ID, selectedBaseTitleId != null ? selectedBaseTitleId : "");
+        outState.putString(STATE_SELECTED_BASE_APP_ID, selectedBaseAppId != null ? selectedBaseAppId : "");
+        outState.putString(STATE_SELECTED_BASE_NAME, selectedBaseName != null ? selectedBaseName : "");
+        outState.putBoolean(STATE_SELECTED_BASE_IS_NUP, selectedBaseIsNupOrDump);
+        outState.putBoolean(STATE_SELECTED_BASE_INC_UPD, selectedBaseIncludesUpdate);
+        putFileState(outState, STATE_SELECTED_UPDATE_FOLDER, selectedUpdateFolder);
+        putFileState(outState, STATE_SELECTED_UPDATE_FILE, selectedUpdateFile);
+        putFileState(outState, STATE_SELECTED_DLC_FOLDER, selectedDlcFolder);
+        putFileState(outState, STATE_IMPORTED_PACK_DIR, importedPackDir);
+    }
+
+    private static void putFileState(Bundle outState, String key, File f) {
+        if (f != null) outState.putString(key, f.getPath());
+    }
+
+    private static File fileFromState(Bundle state, String key) {
+        String p = state.getString(key);
+        return (p != null && !p.isEmpty()) ? new File(p) : null;
+    }
+
+    private boolean isSetupBusy() {
+        return building || packImporting || BuildPipeline.running() != 0;
     }
 
     @Override
@@ -312,19 +358,34 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                         Uri.parse("package:" + getPackageName()));
                 startActivity(i);
             } catch (Exception e) {
-                startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                try {
+                    startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                } catch (Exception fallbackErr) {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.parse("package:" + getPackageName())));
+                    } catch (Exception ignored) {
+                        android.widget.Toast.makeText(
+                                this,
+                                "Open Settings -> Apps -> Special app access -> All files access.",
+                                android.widget.Toast.LENGTH_LONG
+                        ).show();
+                    }
+                }
             }
         }
     }
 
     @Override
     public void onSelectProdKeys() {
+        if (isSetupBusy()) return;
         // Android has no standard MIME type for .keys files; strict content & JNI validation runs before saving.
         pickProdKeys.launch(new String[]{"*/*"});
     }
 
     @Override
     public void onSelectFirmware() {
+        if (isSetupBusy()) return;
         // Restrict picker to ZIP archives only (no */* wildcard).
         pickFirmwareZip.launch(new String[]{
                 "application/zip",
@@ -334,6 +395,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
 
     @Override
     public void onSelectGameFolder() {
+        if (isSetupBusy()) return;
         if (!hasAllFilesAccess()) {
             onAllowFilesAccess();
             return;
@@ -343,6 +405,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
 
     @Override
     public void onSelectUpdateFolder() {
+        if (isSetupBusy()) return;
         if (!hasAllFilesAccess()) {
             onAllowFilesAccess();
             return;
@@ -352,6 +415,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
 
     @Override
     public void onSelectDlcFolder() {
+        if (isSetupBusy()) return;
         if (!hasAllFilesAccess()) {
             onAllowFilesAccess();
             return;
