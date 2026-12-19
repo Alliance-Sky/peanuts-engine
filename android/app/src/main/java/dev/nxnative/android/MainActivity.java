@@ -496,7 +496,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
     @Override
     public void onImportPackZip() {
         if (building || packImporting) {
-            rejectRow("pack", "Wait for the current build or import to finish.");
+            notifyBusy("Wait for the current build or import to finish.");
             return;
         }
         pickPackZip.launch(new String[]{
@@ -510,7 +510,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
     @Override
     public void onImportPackFolder() {
         if (building || packImporting) {
-            rejectRow("pack", "Wait for the current build or import to finish.");
+            notifyBusy("Wait for the current build or import to finish.");
             return;
         }
         pickPackFolder.launch(null);
@@ -519,7 +519,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
     @Override
     public void onImportProfile() {
         if (building || packImporting) {
-            rejectRow("pack", "Wait for the current build or import to finish.");
+            notifyBusy("Wait for the current build or import to finish.");
             return;
         }
         pickProfileFile.launch(new String[]{
@@ -535,7 +535,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
     @Override
     public void onResetProfile() {
         if (building || packImporting) {
-            rejectRow("pack", "Wait for the current build or import to finish.");
+            notifyBusy("Wait for the current build or import to finish.");
             return;
         }
         io.execute(() -> {
@@ -568,7 +568,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
     @Override
     public void onSwitchProfile(String titleId) {
         if (building || packImporting) {
-            rejectRow("pack", "Wait for the current build or import to finish.");
+            notifyBusy("Wait for the current build or import to finish.");
             return;
         }
         io.execute(() -> {
@@ -602,7 +602,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
     @Override
     public void onDeleteProfile(String titleId) {
         if (building || packImporting) {
-            rejectRow("pack", "Wait for the current build or import to finish.");
+            notifyBusy("Wait for the current build or import to finish.");
             return;
         }
         io.execute(() -> {
@@ -983,11 +983,15 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
         });
 
         // Re-validate any previously picked Update or DLC folder against the newly selected Base Game.
+        boolean clearedExtraForNup = false;
         if (selectedUpdateFolder != null) {
             if (res.isNupOrDump) {
                 selectedUpdateFolder = null;
                 selectedUpdateFile = null;
-                rejectRow("update", "Cleared: separate Update folder is not used with a .nup or dump folder.");
+                clearedExtraForNup = true;
+                runOnUiThread(() -> {
+                    if (uiHandle != null) uiHandle.setUpdateFolder("", "");
+                });
             } else {
                 validateAndApplyUpdateFolder(selectedUpdateFolder);
             }
@@ -996,10 +1000,16 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
             if (res.isNupOrDump) {
                 selectedDlcFolder = null;
                 selectedDlcFiles = new ArrayList<>();
-                rejectRow("dlc", "Cleared: separate DLC folder is not used with a .nup or dump folder.");
+                clearedExtraForNup = true;
+                runOnUiThread(() -> {
+                    if (uiHandle != null) uiHandle.setDlcFolder("", "", 0);
+                });
             } else {
                 validateAndApplyDlcFolder(selectedDlcFolder);
             }
+        }
+        if (clearedExtraForNup) {
+            notifyBusy("Cleared separate Update/DLC folder (not needed for .nup or dump).");
         }
 
         // Auto-detect matching Update and DLC files co-located in the same Game Folder.
@@ -1103,7 +1113,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
 
     private void startSetupAndBuild() {
         if (packImporting) {
-            rejectRow("pack", "Wait for pack import to finish first.");
+            notifyBusy("Wait for pack import to finish first.");
             return;
         }
         if (building || BuildPipeline.running() != 0) return;
@@ -1317,6 +1327,10 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
         File k = PeanutsPrefs.keysFile(this);
         if (!SetupValidator.isValidKeysFile(k)) return false;
         return ImporterPort.ensureKeys(this);
+    }
+
+    private void notifyBusy(String message) {
+        runOnUiThread(() -> Toast.makeText(this, message, Toast.LENGTH_SHORT).show());
     }
 
     private void rejectRow(String row, String message) {
@@ -1628,7 +1642,10 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                 String save = i.getStringExtra("save");
                 if (save != null && !save.isEmpty()) Prefs.folder(this, "save_" + id, new File(save).getPath());
                 runOnUiThread(() -> {
-                    if (uiHandle != null) uiHandle.requestRefresh();
+                    if (uiHandle != null) {
+                        uiHandle.openReadyGame(id);
+                        uiHandle.requestRefresh();
+                    }
                     if (i.getBooleanExtra("run", false)) launchGame(g);
                 });
             } catch (IOException e) {
@@ -1936,7 +1953,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
             return;
         }
         if (building) {
-            rejectRow("pack", "A build is currently running. Stop or wait for it first.");
+            notifyBusy("A build is currently running. Stop or wait for it first.");
             return;
         }
         File parent = target.getParentFile();
@@ -1994,12 +2011,14 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                     registerReadyGame(wantTitleId, gName, baseInput, source);
                 }
                 String packLabel = "Pack ready (v" + existing.version + ") · shaders included";
+                final boolean finalReadyNow = readyNow;
                 runOnUiThread(() -> {
                     if (uiHandle != null) {
                         uiHandle.setVerifying(false, "");
                         uiHandle.setRowError("pack", "");
                         uiHandle.setPackImported(source.getPath(), packLabel);
-                        uiHandle.setBuildProgress(false, false, 0, packLabel, false);
+                        uiHandle.setBuildProgress(false, false, finalReadyNow ? 100 : 0, packLabel, false);
+                        if (finalReadyNow) uiHandle.openReadyGame(wantTitleId);
                         uiHandle.requestRefresh();
                     }
                 });
@@ -2064,6 +2083,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
             final String gameSummary = (selectedBaseName != null && !selectedBaseName.isEmpty() ? selectedBaseName : wantTitleId)
                     + " • Imported pack ready (no rebuild needed)";
 
+            final boolean finalReadyNow = readyNow;
             runOnUiThread(() -> {
                 if (uiHandle != null) {
                     uiHandle.setVerifying(false, "");
@@ -2072,7 +2092,8 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                     if (updateGameRow) {
                         uiHandle.setGameFolder(gameFolderPath, gameSummary, true, true);
                     }
-                    uiHandle.setBuildProgress(false, false, 0, packLabel, false);
+                    uiHandle.setBuildProgress(false, false, finalReadyNow ? 100 : 0, packLabel, false);
+                    if (finalReadyNow) uiHandle.openReadyGame(wantTitleId);
                     uiHandle.requestRefresh();
                 }
             });

@@ -194,7 +194,7 @@ fun LauncherRoot(
                     val parent = settingsRoute.parent()
                     if (parent != null) {
                         settingsRoute = parent
-                    } else if (state.isReadyToPlay) {
+                    } else if (state.isReadyToPlay && !state.forceSetupScreen) {
                         viewModel.returnToReadyScreen()
                     } else {
                         viewModel.selectDestination(LauncherDestination.SETUP)
