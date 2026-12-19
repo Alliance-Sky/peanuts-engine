@@ -142,8 +142,8 @@ int nximport_keys(const char *prod_keys_path) {
     }
     fclose(f);
     derive_keys(&nk, mk, has_mk, src, has_src);
-    if (!nk.has_header_key) { nx_err("%s has no header_key", prod_keys_path); keys_publish(&nk); return -1; }
-    if (!nk.has_kaek[0][0]) { nx_err("%s has no key_area_key_application_00", prod_keys_path); keys_publish(&nk); return -1; }
+    if (!nk.has_header_key) { nx_err("%s has no header_key", prod_keys_path); return -1; }
+    if (!nk.has_kaek[0][0]) { nx_err("%s has no key_area_key_application_00", prod_keys_path); return -1; }
     // title.keys beside it
     { char p[1200]; const char *sl = strrchr(prod_keys_path, '/'); size_t dl = sl ? (size_t)(sl - prod_keys_path + 1) : 0;
       if (dl < sizeof p - 16) { memcpy(p, prod_keys_path, dl); strcpy(p + dl, "title.keys"); load_title_keys(&nk, p); } }
