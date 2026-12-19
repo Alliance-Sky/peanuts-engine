@@ -97,9 +97,11 @@ data class LauncherUiState(
         get() {
             if (buildProgress.isBuilding || buildProgress.isPaused || setup.isVerifying) return false
             if (!setup.hasAllFilesAccess) return false
+            if (setup.keysError.isNotBlank() || setup.firmwareError.isNotBlank()) return false
+            if (setup.updateError.isNotBlank() || setup.dlcError.isNotBlank() || setup.packError.isNotBlank()) return false
             if (setup.gameFolderPath.isBlank() || setup.gameError.isNotBlank()) return false
             if (!setup.gameIsNupOrDump && !setup.hasProdKeys) return false
-            if (updateRequired && (setup.updateFolderPath.isBlank() || setup.updateError.isNotBlank())) return false
+            if (updateRequired && setup.updateFolderPath.isBlank()) return false
             if (activeProfile?.requiresFirmwareFonts == true && !setup.hasFirmware) return false
             return true
         }
@@ -251,6 +253,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     isVerifying = verifying,
                     verifyingLabel = label,
                 ),
+                buildProgress = if (verifying && state.buildProgress.isError) {
+                    state.buildProgress.copy(isError = false, statusText = "")
+                } else {
+                    state.buildProgress
+                },
             )
         }
     }
@@ -261,23 +268,44 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
             val updatedSetup = when (row) {
                 "keys" -> s.copy(isVerifying = false, verifyingLabel = "", keysError = error)
                 "firmware" -> s.copy(isVerifying = false, verifyingLabel = "", firmwareError = error)
-                "game" -> s.copy(isVerifying = false, verifyingLabel = "", gameError = error)
+                "game" -> if (error.isNotBlank()) {
+                    s.copy(
+                        isVerifying = false,
+                        verifyingLabel = "",
+                        gameFolderPath = "",
+                        gameFolderLabel = "",
+                        gameIsNupOrDump = false,
+                        gameIncludesSupportedUpdate = false,
+                        gameError = error,
+                    )
+                } else {
+                    s.copy(isVerifying = false, verifyingLabel = "", gameError = "")
+                }
                 "update" -> s.copy(isVerifying = false, verifyingLabel = "", updateError = error)
                 "dlc" -> s.copy(isVerifying = false, verifyingLabel = "", dlcError = error)
                 "pack" -> s.copy(isVerifying = false, verifyingLabel = "", packError = error)
                 else -> s.copy(isVerifying = false, verifyingLabel = "")
             }
+            val anyRowError = updatedSetup.keysError.isNotBlank() ||
+                updatedSetup.firmwareError.isNotBlank() ||
+                updatedSetup.gameError.isNotBlank() ||
+                updatedSetup.updateError.isNotBlank() ||
+                updatedSetup.dlcError.isNotBlank() ||
+                updatedSetup.packError.isNotBlank()
             state.copy(
                 setup = updatedSetup,
-                buildProgress = if (error.isNotBlank()) {
-                    state.buildProgress.copy(
+                buildProgress = when {
+                    error.isNotBlank() -> state.buildProgress.copy(
                         isBuilding = false,
                         isPaused = false,
                         statusText = error,
                         isError = true,
                     )
-                } else {
-                    state.buildProgress
+                    state.buildProgress.isError && !anyRowError -> state.buildProgress.copy(
+                        isError = false,
+                        statusText = "",
+                    )
+                    else -> state.buildProgress
                 },
             )
         }
