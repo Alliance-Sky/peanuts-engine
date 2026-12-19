@@ -68,7 +68,7 @@ static struct {
     lsfg_modules mods;
     lsfg_chain *chain; VkExtent2D ext; int flow;
     vka_img *out[LSFG_MAX_GENERATIONS]; VkImageView out_view[LSFG_MAX_GENERATIONS];
-    VkCommandPool pool; struct { VkCommandBuffer cb; VkFence fence; vka_img *held; } fr[NFG]; unsigned fi;
+    VkCommandPool pool; struct { VkCommandBuffer cb; VkFence fence; vka_img *held; int used; } fr[NFG]; unsigned fi;
     lsfg_pacer pacer; uint64_t count; uint32_t warm_streak; size_t prev_ng;   // PEANUTS(upstream-candidate): prev_ng
     double out_period, longer_since;   // the output period the window's frame rate is set for, and since when a longer one is wanted
 } F;
@@ -304,15 +304,21 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
       was_thr = po.throttled; }
 
     unsigned k = F.fi++ % NFG;
-    if (!F.fr[k].cb) {
-        if (!F.pool) { VkCommandPoolCreateInfo pi = {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, .queueFamilyIndex = V.qf}; vk.vkCreateCommandPool(V.dev, &pi, NULL, &F.pool); }
+    if (!F.fr[k].cb || !F.fr[k].fence) {
+        if (!F.pool) { VkCommandPoolCreateInfo pi = {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, .queueFamilyIndex = V.qf}; if (vk.vkCreateCommandPool(V.dev, &pi, NULL, &F.pool)) { F.pool = VK_NULL_HANDLE; F.prev_ng = 0; vka_tex_drop(im); return 0; } }
         VkCommandBufferAllocateInfo ai = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, .commandPool = F.pool, .level = VK_COMMAND_BUFFER_LEVEL_PRIMARY, .commandBufferCount = 1};
-        VkFenceCreateInfo fi = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, .flags = VK_FENCE_CREATE_SIGNALED_BIT};
-        vk.vkAllocateCommandBuffers(V.dev, &ai, &F.fr[k].cb); vk.vkCreateFence(V.dev, &fi, NULL, &F.fr[k].fence);
+        VkFenceCreateInfo fi = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+        if (!F.fr[k].cb && vk.vkAllocateCommandBuffers(V.dev, &ai, &F.fr[k].cb)) { F.fr[k].cb = VK_NULL_HANDLE; F.prev_ng = 0; vka_tex_drop(im); return 0; }
+        if (!F.fr[k].fence && vk.vkCreateFence(V.dev, &fi, NULL, &F.fr[k].fence)) { F.fr[k].fence = VK_NULL_HANDLE; F.prev_ng = 0; vka_tex_drop(im); return 0; }
     }
-    vk.vkWaitForFences(V.dev, 1, &F.fr[k].fence, VK_TRUE, UINT64_MAX);
+    if (F.fr[k].used) {
+        VkResult fw = vk.vkWaitForFences(V.dev, 1, &F.fr[k].fence, VK_TRUE, UINT64_MAX);
+        if (fw == VK_ERROR_DEVICE_LOST) vka_device_lost("vkWaitForFences on frame generation");
+        if (fw) { F.prev_ng = 0; vka_tex_drop(im); return 0; }
+        F.fr[k].used = 0;
+        vk.vkResetFences(V.dev, 1, &F.fr[k].fence);
+    }
     if (F.fr[k].held) { vka_tex_drop(F.fr[k].held); F.fr[k].held = NULL; }
-    vk.vkResetFences(V.dev, 1, &F.fr[k].fence);
     VkCommandBuffer cb = F.fr[k].cb; vk.vkResetCommandBuffer(cb, 0);
     VkCommandBufferBeginInfo bi = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
     vk.vkBeginCommandBuffer(cb, &bi);
@@ -333,8 +339,9 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
     VkSubmitInfo si = {VK_STRUCTURE_TYPE_SUBMIT_INFO, .pNext = &ti, .waitSemaphoreCount = fence ? 1 : 0, .pWaitSemaphores = &V.tl, .pWaitDstStageMask = &st,
                        .commandBufferCount = 1, .pCommandBuffers = &cb};
     pthread_mutex_lock(&V.qmu); VkResult r = vk.vkQueueSubmit(V.q, 1, &si, F.fr[k].fence); pthread_mutex_unlock(&V.qmu);
-    F.fr[k].held = im;   // the window texture stays alive until this submission is done
-    if (r) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("frame generation submission %d", r); ng = 0; }
+    if (r == VK_ERROR_DEVICE_LOST) vka_device_lost("frame generation submission");
+    if (r) { vka_tex_drop(im); static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("frame generation submission %d", r); ng = 0; }
+    else { F.fr[k].used = 1; F.fr[k].held = im; }   // the window texture stays alive until this submission is done
     { static int last, left; int d = VKA_ENV("DM_LSFG_DUMP", 0);   // (see fg_dump)
       if (d != last) { last = d; left = d > 0 ? d : 0; }
       if (left > 0 && ng) { left--; fg_dump(k, count, ng); } }
