@@ -191,6 +191,34 @@ public final class ProfileOverrideJvmTest {
             }
             check(rejectedWrongBinId, "mismatched profile.bin title_id rejected");
 
+            String unsupportedGateMsg = "";
+            try {
+                String idD = "0100152000022000";
+                byte[] tsvD = sampleGameTsv(idD, "Unsupported Gate Game", "v1507328\t4.0.1").getBytes(StandardCharsets.UTF_8);
+                byte[] badPatches = ("format\t1\n"
+                        + "obs\t0123456789abcdef0123456789abcdef\t0x100\t0x423\td503201f\tgate 35\n"
+                        + "obs\t0123456789abcdef0123456789abcdef\t0x104\t0x2bbc524\td503201f\tgate 36\n")
+                        .getBytes(StandardCharsets.UTF_8);
+                byte[] badPatchZip = makeZip(idD + "/game.tsv", tsvD, idD + "/patches.tsv", badPatches);
+                ProfileOverride.importStream(filesDir, new ByteArrayInputStream(badPatchZip), "mk8d-bad.zip");
+            } catch (IOException expected) {
+                unsupportedGateMsg = expected.getMessage() != null ? expected.getMessage() : "";
+            }
+            check(unsupportedGateMsg.contains("35") && unsupportedGateMsg.contains("36"),
+                    "unsupported observation gates 35, 36 rejected: " + unsupportedGateMsg);
+            check(!ProfileOverride.isActive("0100152000022000"), "rejected profile not activated");
+
+            String idE = "01008DD013200000";
+            byte[] tsvE = sampleGameTsv(idE, "Supported Gate Game", "v65536\t1.0.0").getBytes(StandardCharsets.UTF_8);
+            byte[] okPatches = ("format\t1\n"
+                    + "obs\t0123456789abcdef0123456789abcdef\t0x200\t0x126\td503201f\tgate 38 guest lock\n")
+                    .getBytes(StandardCharsets.UTF_8);
+            byte[] okPatchZip = makeZip(idE + "/game.tsv", tsvE, idE + "/patches.tsv", okPatches);
+            ProfileOverride.ImportResult resE = ProfileOverride.importStream(
+                    filesDir, new ByteArrayInputStream(okPatchZip), "supported-gate.zip");
+            check(idE.equals(resE.titleId), "supported observation gate 38 accepted");
+            ProfileOverride.remove(filesDir, idE);
+
             // 9. remove & clear (clear resets Setup target while preserving saved profiles; remove deletes a profile)
             ProfileOverride.remove(filesDir, idA);
             check(!ProfileOverride.isActive(idA), "removed A is inactive");

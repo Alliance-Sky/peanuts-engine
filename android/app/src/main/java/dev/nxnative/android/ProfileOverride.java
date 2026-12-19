@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
@@ -48,6 +49,11 @@ public final class ProfileOverride {
     private static final Set<String> VSYNC_KINDS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
             "vsyncs_i32", "min_vsyncs_i32", "extra_vsyncs_u8", "mode_u32",
             "ticks_u32", "interval_i32", "interval_mode_u32"
+    )));
+    // Observation gates served by dm/host (dm/host/dm.h):
+    // 21=UE_MALLOC, 22..24=REGION_*, 25=STDALLOC_INIT, 26=UE_REGION, 27=SEAD_RATE, 38=GUEST_LOCK.
+    private static final Set<Integer> SUPPORTED_OBS_GATES = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            21, 22, 23, 24, 25, 26, 27, 38
     )));
 
     private static volatile File rootDir;
@@ -493,6 +499,7 @@ public final class ProfileOverride {
                 throw new IOException("game.tsv is missing both 'name' and 'build' entries.");
             }
             verifyBundledProfileBins(stageDir, titleId);
+            verifyPatchesTsv(stageDir);
 
             String row = buildProfileRow(titleId, stageDir, rows);
             List<Profile> parsed = Profile.parse(row);
@@ -537,6 +544,51 @@ public final class ProfileOverride {
                     }
                 }
             }
+        }
+    }
+
+    /**
+     * Rejects profiles whose patches.tsv injects observation gates not served by dm/host
+     * (for example upstream Switch 2 gates 28-34 or game-specific mod gates 35-37).
+     * Baking unserved gates alongside their paired cuts causes runtime crashes.
+     */
+    private static void verifyPatchesTsv(File stageDir) throws IOException {
+        File patchesTsv = new File(stageDir, "patches.tsv");
+        if (!patchesTsv.isFile()) return;
+        TreeSet<Integer> unsupported = new TreeSet<>();
+        try (BufferedReader br = Files.newBufferedReader(patchesTsv.toPath(), StandardCharsets.UTF_8)) {
+            for (String line; (line = br.readLine()) != null; ) {
+                String trimmed = line.trim();
+                if (trimmed.isEmpty() || trimmed.startsWith("#")) continue;
+                String[] cols = line.split("\t", -1);
+                if (!"obs".equals(cols[0].trim()) || cols.length < 4) continue;
+                String raw = cols[3].trim();
+                long val;
+                try {
+                    if (raw.startsWith("0x") || raw.startsWith("0X")) {
+                        val = Long.parseUnsignedLong(raw.substring(2), 16);
+                    } else {
+                        val = Long.parseUnsignedLong(raw, 10);
+                    }
+                } catch (NumberFormatException e) {
+                    throw new IOException("patches.tsv has invalid observation gate number: " + raw, e);
+                }
+                int gateId = (int) (val & 0xFFL);
+                if (!SUPPORTED_OBS_GATES.contains(gateId)) {
+                    unsupported.add(gateId);
+                }
+            }
+        } catch (java.nio.charset.CharacterCodingException e) {
+            throw new IOException("patches.tsv is not valid UTF-8 text (file may be corrupted).", e);
+        }
+        if (!unsupported.isEmpty()) {
+            StringBuilder sb = new StringBuilder();
+            for (Integer id : unsupported) {
+                if (sb.length() > 0) sb.append(", ");
+                sb.append(id);
+            }
+            throw new IOException("Profile patches.tsv uses unsupported observation gate(s): "
+                    + sb + " (not served by this engine). Remove patches.tsv or use a compatible profile.");
         }
     }
 
