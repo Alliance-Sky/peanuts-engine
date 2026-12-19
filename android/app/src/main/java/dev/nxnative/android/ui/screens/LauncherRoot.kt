@@ -30,6 +30,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.rememberPagerState
@@ -513,7 +515,7 @@ private fun SingleGameSetupStage(
         setup.gameIsNupOrDump -> "Not needed (included in NUP / unpacked dump)"
         setup.gameIncludesSupportedUpdate -> "Bundled update already detected in game file"
         state.updateRequired && profile != null && profile.supportedVersionsLabel.isNotBlank() ->
-            "Required: v${profile.supportedVersionsLabel}"
+            "Required: ${formatVersionLabel(profile.supportedVersionsLabel)}"
         state.updateRequired -> "Required for this game profile"
         else -> "Optional game update folder (NSP / XCI)"
     }
@@ -542,8 +544,8 @@ private fun SingleGameSetupStage(
                         append("]")
                     }
                     if (state.updateRequired && profile.supportedVersionsLabel.isNotBlank()) {
-                        append("  •  Update v")
-                        append(profile.supportedVersionsLabel)
+                        append("  •  Update ")
+                        append(formatVersionLabel(profile.supportedVersionsLabel))
                     }
                 }
                 Surface(
@@ -1477,14 +1479,18 @@ private fun SetupToggleRow(
     }
     val tint = (if (checked) tokens.colors.statusReady else tokens.colors.accent).copy(alpha = contentAlpha)
     Surface(
-        onClick = { onCheckedChange(!checked) },
-        enabled = enabled,
         shape = MaterialTheme.shapes.medium,
         color = if (isFocused && enabled) tokens.colors.surfaceElevated else tokens.colors.surface,
         border = BorderStroke(if (isFocused && enabled) 2.dp else 1.dp, borderColor),
         modifier = Modifier
             .fillMaxWidth()
-            .onFocusChanged { isFocused = it.isFocused },
+            .onFocusChanged { isFocused = it.isFocused }
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = Role.Switch,
+                onValueChange = onCheckedChange,
+            ),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -1496,9 +1502,14 @@ private fun SetupToggleRow(
                 Text(title, style = MaterialTheme.typography.titleSmall, color = tokens.colors.textPrimary.copy(alpha = contentAlpha))
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = tokens.colors.textSecondary.copy(alpha = contentAlpha))
             }
-            Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
+            Switch(checked = checked, onCheckedChange = null, enabled = enabled)
         }
     }
+}
+
+private fun formatVersionLabel(raw: String): String {
+    val trimmed = raw.trim()
+    return if (trimmed.isNotEmpty() && trimmed[0].isDigit()) "v$trimmed" else trimmed
 }
 
 @Composable

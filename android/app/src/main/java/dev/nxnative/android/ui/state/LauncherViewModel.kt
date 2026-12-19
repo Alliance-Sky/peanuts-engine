@@ -141,6 +141,15 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun refresh() {
         val ctx = getApplication<Application>()
+        val hasAccessNow = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else {
+            true
+        }
+        _uiState.update { prev ->
+            if (prev.setup.hasAllFilesAccess == hasAccessNow) prev
+            else prev.copy(setup = prev.setup.copy(hasAllFilesAccess = hasAccessNow))
+        }
         viewModelScope.launch {
             val cfg = withContext(Dispatchers.IO) { UiConfigLoader.load(ctx) }
             val profile = EngineBridge.loadActiveProfile(cfg.targetTitleId)

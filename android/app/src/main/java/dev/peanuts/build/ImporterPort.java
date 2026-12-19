@@ -26,6 +26,8 @@ public interface ImporterPort {
     static ImporterPort get() { return Holder.PORT; }
 
     /** Loads the user's prod.keys into the importer once per process (probe/icon/writeNup need them); false when there is no keys file or it does not load */
+    static void invalidateKeys() { Holder.KEYS_OK = false; }
+
     static boolean ensureKeys(android.content.Context c) {
         if (Holder.KEYS_OK) return true;
         java.io.File k = dev.peanuts.PeanutsPrefs.keysFile(c);

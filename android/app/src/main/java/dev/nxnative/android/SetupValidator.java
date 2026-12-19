@@ -534,6 +534,8 @@ public final class SetupValidator {
 
         // 2) Pre-built .nup file (no prod.keys needed)
         int badMagicCount = 0;
+        String nupWrongGameMsg = null;
+        String nupVersionErr = null;
         List<File> containerCandidates = new ArrayList<>();
         for (File f : files) {
             if (!f.isFile()) continue;
@@ -548,11 +550,15 @@ public final class SetupValidator {
                         String nupId = normalizeId(dumpIdProvider.playableIdOf(f));
                         if (!nupId.isEmpty()) {
                             if (!wantId.isEmpty() && !wantId.equalsIgnoreCase(nupId)) {
-                                return GameFolderResult.fail("Wrong .nup game (" + nupId + "). This app requires " + wantLabel + ".");
+                                if (nupWrongGameMsg == null) {
+                                    nupWrongGameMsg = "Wrong .nup game (" + nupId + "). This app requires " + wantLabel + ".";
+                                }
+                                continue;
                             }
                             String verErr = checkDumpVersions(f, profile);
                             if (verErr != null) {
-                                return GameFolderResult.fail(verErr);
+                                if (nupVersionErr == null) nupVersionErr = verErr;
+                                continue;
                             }
                             String name = (profile != null && !profile.name.isEmpty()) ? profile.name : nupId;
                             return GameFolderResult.ok(f, nupId, nupId, name, true, true,
@@ -572,6 +578,8 @@ public final class SetupValidator {
         }
 
         if (containerCandidates.isEmpty()) {
+            if (nupVersionErr != null) return GameFolderResult.fail(nupVersionErr);
+            if (nupWrongGameMsg != null) return GameFolderResult.fail(nupWrongGameMsg);
             if (badMagicCount > 0) {
                 return GameFolderResult.fail("Found .nsp/.xci/.nup file(s) with invalid or corrupted headers.");
             }
@@ -629,7 +637,9 @@ public final class SetupValidator {
             }
         }
 
+        if (nupVersionErr != null) return GameFolderResult.fail(nupVersionErr);
         if (wrongGameMsg != null) return GameFolderResult.fail(wrongGameMsg);
+        if (nupWrongGameMsg != null) return GameFolderResult.fail(nupWrongGameMsg);
         if (sawUpdate && !sawDlc) {
             return GameFolderResult.fail("This folder contains an Update, not a Base Game. Pick it under Update Folder.");
         }
@@ -716,9 +726,14 @@ public final class SetupValidator {
         }
 
         if (bestFile != null && bestEntry != null) {
-            String verTag = (profile != null && !profile.supportedVersionsLabel.isEmpty() && profile.supportedVersions.size() == 1)
-                    ? "v" + profile.supportedVersionsLabel + " (" + bestEntry.version + ") — "
-                    : (bestEntry.version > 0 ? "v" + bestEntry.version + " — " : "");
+            String verTag;
+            if (profile != null && !profile.supportedVersionsLabel.isEmpty() && profile.supportedVersions.size() == 1) {
+                String lbl = profile.supportedVersionsLabel.trim();
+                String formatted = (!lbl.isEmpty() && Character.isDigit(lbl.charAt(0))) ? ("v" + lbl) : lbl;
+                verTag = formatted + " (" + bestEntry.version + ") — ";
+            } else {
+                verTag = bestEntry.version > 0 ? "v" + bestEntry.version + " — " : "";
+            }
             return UpdateFolderResult.ok(bestFile, bestEntry.appId, bestEntry.version, verTag + bestFile.getName());
         }
         if (unsupportedVersion >= 0L && profile != null) {

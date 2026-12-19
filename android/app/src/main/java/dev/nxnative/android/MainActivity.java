@@ -784,8 +784,8 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                     if (rc != 0) {
                         String err = imp.lastError();
                         File existing = PeanutsPrefs.keysFile(this);
-                        if (SetupValidator.isValidKeysFile(existing)) {
-                            imp.keys(existing.getPath());
+                        if (!SetupValidator.isValidKeysFile(existing) || imp.keys(existing.getPath()) != 0) {
+                            ImporterPort.invalidateKeys();
                         }
                         rejectRow("keys", "Invalid prod.keys: " + (err != null && !err.isEmpty() ? err : "failed key check"));
                         return;
@@ -796,7 +796,12 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                 if (dst.getParentFile() != null) dst.getParentFile().mkdirs();
                 copyFileAtomically(tmp, dst);
                 if (imp.available()) {
-                    imp.keys(dst.getPath());
+                    ImporterPort.invalidateKeys();
+                    if (imp.keys(dst.getPath()) != 0) {
+                        String err = imp.lastError();
+                        rejectRow("keys", "Failed to load installed prod.keys: " + (err != null && !err.isEmpty() ? err : "key load error"));
+                        return;
+                    }
                     ImporterPort.ensureKeys(this);
                 }
 
@@ -964,7 +969,9 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                             }
                             android.widget.Toast.makeText(this, "Auto-selected profile: " + switchedName, android.widget.Toast.LENGTH_SHORT).show();
                         });
-                    } catch (Exception ignored) {}
+                    } catch (Exception e) {
+                        Log.w("nxnative", "Auto-switch profile failed for " + cand.titleId, e);
+                    }
                     break;
                 }
             }
