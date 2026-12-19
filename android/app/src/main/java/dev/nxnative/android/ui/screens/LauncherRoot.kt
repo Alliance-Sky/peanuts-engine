@@ -42,6 +42,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Gamepad
@@ -122,6 +123,9 @@ interface LauncherActions {
     fun onSelectGameFolder()
     fun onSelectUpdateFolder()
     fun onSelectDlcFolder()
+    fun onClearUpdateFolder()
+    fun onClearDlcFolder()
+    fun onClearImportedPack()
     fun onSetupAndBuild()
     fun onPauseBuild()
     fun onResumeBuild()
@@ -692,6 +696,7 @@ private fun SingleGameSetupStage(
                 isError = setup.updateError.isNotBlank(),
                 required = state.updateRequired,
                 enabled = rowsEnabled,
+                onClear = if (setup.updateFolderPath.isNotBlank() || setup.updateError.isNotBlank()) actions::onClearUpdateFolder else null,
                 onClick = actions::onSelectUpdateFolder,
             )
 
@@ -709,6 +714,7 @@ private fun SingleGameSetupStage(
                 isError = setup.dlcError.isNotBlank(),
                 required = false,
                 enabled = rowsEnabled,
+                onClear = if (setup.dlcFolderPath.isNotBlank() || setup.dlcError.isNotBlank()) actions::onClearDlcFolder else null,
                 onClick = actions::onSelectDlcFolder,
             )
 
@@ -727,6 +733,7 @@ private fun SingleGameSetupStage(
                 isError = setup.packError.isNotBlank(),
                 required = false,
                 enabled = rowsEnabled,
+                onClear = if (setup.packPath.isNotBlank() || setup.packError.isNotBlank()) actions::onClearImportedPack else null,
                 onClick = { showPackImportDialog = true },
             )
 
@@ -741,23 +748,30 @@ private fun SingleGameSetupStage(
                         )
                     },
                     confirmButton = {
-                        androidx.compose.material3.TextButton(
-                            onClick = {
-                                showPackImportDialog = false
-                                actions.onImportPackZip()
-                            },
-                        ) {
-                            Text("Select Pack .zip")
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            androidx.compose.material3.TextButton(
+                                onClick = {
+                                    showPackImportDialog = false
+                                    actions.onImportPackFolder()
+                                },
+                            ) {
+                                Text("Select Folder")
+                            }
+                            androidx.compose.material3.TextButton(
+                                onClick = {
+                                    showPackImportDialog = false
+                                    actions.onImportPackZip()
+                                },
+                            ) {
+                                Text("Select .zip")
+                            }
                         }
                     },
                     dismissButton = {
                         androidx.compose.material3.TextButton(
-                            onClick = {
-                                showPackImportDialog = false
-                                actions.onImportPackFolder()
-                            },
+                            onClick = { showPackImportDialog = false },
                         ) {
-                            Text("Select Pack Folder")
+                            Text("Cancel")
                         }
                     },
                 )
@@ -1496,6 +1510,7 @@ private fun SetupItemRow(
     isError: Boolean = false,
     required: Boolean,
     enabled: Boolean = true,
+    onClear: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     val tokens = LocalPeanutsTheme.current
@@ -1559,6 +1574,20 @@ private fun SetupItemRow(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+            if (onClear != null) {
+                IconButton(
+                    onClick = onClear,
+                    enabled = enabled,
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = "Clear",
+                        tint = tokens.colors.textSecondary.copy(alpha = contentAlpha),
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
             when {
                 isError -> Icon(
