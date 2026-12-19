@@ -360,7 +360,7 @@ public final class GameActivity extends androidx.activity.ComponentActivity impl
                 ui.removeCallbacks(prewarmPoll);
                 prewarming = false;
                 hidePrewarmCover();
-                finish();
+                end();
             });
             footerRow.addView(cancelBtn);
             card.addView(footerRow, flp);

@@ -10,6 +10,7 @@ import dev.peanuts.amiibo.AmiiboFiles
 import dev.peanuts.amiibo.AmiiboStore
 import dev.peanuts.build.BuildLogProvider
 import dev.peanuts.build.BuildLogShare
+import dev.peanuts.build.BuildPipeline
 import dev.peanuts.controllers.PadPrefs
 import dev.peanuts.controllers.PadSetup
 import dev.peanuts.mods.ModImporter
@@ -1076,6 +1077,27 @@ object SettingsBridge {
     suspend fun clearStorageBucket(context: Context, titleId: String, bucketId: String): Result<String> =
         withContext(Dispatchers.IO) {
             try {
+                if (BuildPipeline.running() != 0) {
+                    return@withContext Result.failure(
+                        Exception("Cannot clear storage while a build is running. Pause or stop the build first."),
+                    )
+                }
+                val games = Game.load(context)
+                val sharedBucket = bucketId == "logs" || bucketId == "old_shaders"
+                val checkGames = if (sharedBucket) {
+                    games
+                } else {
+                    games.filter { it.titleId.equals(titleId, ignoreCase = true) }
+                }
+                val anyInUse = checkGames.any { g ->
+                    val saveDir = Folders.save(context, g) ?: AppStorage.save(context, g.titleId)
+                    saveDir != null && SaveStore.inUse(saveDir)
+                } || (!sharedBucket && titleId.isNotBlank() && AppStorage.save(context, titleId)?.let { SaveStore.inUse(it) } == true)
+                if (anyInUse) {
+                    return@withContext Result.failure(
+                        Exception("Cannot clear storage while a game is running. Stop the game first."),
+                    )
+                }
                 val (roots, items) = collectStorageItems(context, titleId, bucketId)
                 if (items.isEmpty()) return@withContext Result.success("Already empty.")
                 val res = StorageScan.delete(roots, items)

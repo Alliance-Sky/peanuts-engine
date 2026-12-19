@@ -1,6 +1,7 @@
 package dev.nxnative.android.ui.state
 
 import android.app.Application
+import android.content.Context
 import android.os.Build
 import android.os.Environment
 import androidx.lifecycle.AndroidViewModel
@@ -105,8 +106,32 @@ data class LauncherUiState(
 }
 
 class LauncherViewModel(application: Application) : AndroidViewModel(application) {
-    private val _uiState = MutableStateFlow(LauncherUiState())
+    companion object {
+        const val PREFS_NAME = "peanuts_launcher_prefs"
+        const val KEY_SELECTED_READY_TITLE_ID = "selected_ready_title_id"
+    }
+
+    private val _uiState = MutableStateFlow(
+        LauncherUiState(
+            selectedReadyTitleId = application
+                .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_SELECTED_READY_TITLE_ID, "")
+                .orEmpty()
+                .trim()
+                .uppercase(),
+        ),
+    )
     val uiState: StateFlow<LauncherUiState> = _uiState.asStateFlow()
+
+    private fun persistSelectedReadyTitleId(titleId: String) {
+        val tid = titleId.trim().uppercase()
+        val editor = getApplication<Application>()
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+        if (tid.isEmpty()) editor.remove(KEY_SELECTED_READY_TITLE_ID)
+        else editor.putString(KEY_SELECTED_READY_TITLE_ID, tid)
+        editor.apply()
+    }
 
     init {
         refresh()
@@ -150,6 +175,9 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                     ?: keepSelected
                     ?: targetGame?.takeIf { it.status == GameReadinessStatus.READY }?.titleId
                     ?: readyList.firstOrNull()?.titleId.orEmpty()
+                if (!resolvedSelected.equals(prev.selectedReadyTitleId, ignoreCase = true)) {
+                    persistSelectedReadyTitleId(resolvedSelected)
+                }
                 prev.copy(
                     isLoading = false,
                     config = cfg,
@@ -194,6 +222,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun selectReadyGame(titleId: String) {
         val tid = titleId.trim().uppercase()
+        if (tid.isNotEmpty()) persistSelectedReadyTitleId(tid)
         _uiState.update {
             it.copy(
                 selectedReadyTitleId = if (tid.isNotEmpty()) tid else it.selectedReadyTitleId,
@@ -206,6 +235,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun selectSettingsGame(titleId: String) {
         val tid = titleId.trim().uppercase()
         if (tid.isEmpty()) return
+        persistSelectedReadyTitleId(tid)
         _uiState.update {
             it.copy(
                 selectedReadyTitleId = tid,

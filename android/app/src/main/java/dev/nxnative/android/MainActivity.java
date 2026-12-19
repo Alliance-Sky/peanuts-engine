@@ -200,6 +200,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
             }
     );
 
+    private static final String STATE_PENDING_EXPORT_SAVE_PATH = "pending_export_save_path";
     private String pendingExportSavePath;
 
     private final ActivityResultLauncher<String> createSaveZip = registerForActivityResult(
@@ -255,6 +256,9 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                 SystemBarStyle.dark(Color.TRANSPARENT)
         );
         super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) {
+            pendingExportSavePath = savedInstanceState.getString(STATE_PENDING_EXPORT_SAVE_PATH);
+        }
 
         uiHandle = PeanutsUiHost.attach(this, this);
         BuildPipeline.observe(buildWaitObserver);
@@ -266,6 +270,14 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
         super.onNewIntent(intent);
         setIntent(intent);
         handleIncomingIntent(intent);
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (pendingExportSavePath != null) {
+            outState.putString(STATE_PENDING_EXPORT_SAVE_PATH, pendingExportSavePath);
+        }
     }
 
     @Override
@@ -2009,6 +2021,13 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
 
 
     private String activeTitleIdForSettings() {
+        String selectedReady = getSharedPreferences(
+                dev.nxnative.android.ui.state.LauncherViewModel.PREFS_NAME,
+                Context.MODE_PRIVATE
+        ).getString(dev.nxnative.android.ui.state.LauncherViewModel.KEY_SELECTED_READY_TITLE_ID, "");
+        if (selectedReady != null && !selectedReady.trim().isEmpty()) {
+            return selectedReady.trim().toUpperCase(Locale.ROOT);
+        }
         SetupValidator.ProfileSpec profile = activeProfileSpec();
         if (profile != null && profile.titleId != null && !profile.titleId.isEmpty()) {
             return profile.titleId.toUpperCase(Locale.ROOT);
