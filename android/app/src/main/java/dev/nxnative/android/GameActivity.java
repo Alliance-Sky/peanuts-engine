@@ -1508,13 +1508,23 @@ public final class GameActivity extends androidx.activity.ComponentActivity impl
     }
 
     /** Play on another game while this one runs reaches this activity (singleTask, the same :game process): this game stays, and the user is told to stop it first */
+    private android.app.AlertDialog runningGameDialog;
+
     @Override protected void onNewIntent(android.content.Intent i) {
         super.onNewIntent(i);
+        if (isFinishing() || isDestroyed()) return;
         String want = i.getStringExtra("title_id"), have = getIntent().getStringExtra("title_id");
         if (want == null || want.equals(have)) return;
-        new android.app.AlertDialog.Builder(this).setTitle(getIntent().getStringExtra("name") + " is running")
-                .setMessage("Stop it first (the in-game panel › Stop the game), then start " + i.getStringExtra("name") + ". One game runs at a time.")
-                .setPositiveButton("OK", null).show();
+        if (runningGameDialog != null && runningGameDialog.isShowing()) {
+            runningGameDialog.dismiss();
+        }
+        String currentName = getIntent().getStringExtra("name");
+        String nextName = i.getStringExtra("name");
+        runningGameDialog = new android.app.AlertDialog.Builder(this)
+                .setTitle((currentName != null && !currentName.isEmpty() ? currentName : "A game") + " is running")
+                .setMessage("Stop it first (the in-game panel › Stop the game), then start " + (nextName != null && !nextName.isEmpty() ? nextName : "the other game") + ". One game runs at a time.")
+                .setPositiveButton("OK", null)
+                .show();
     }
 
     // ---- The save's lock (SaveStore.Lock on <save>.lock): taken before the save is recovered and kept while this process lives, so a backup or restore of this save

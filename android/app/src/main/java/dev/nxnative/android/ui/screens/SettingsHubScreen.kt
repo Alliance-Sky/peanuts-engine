@@ -218,14 +218,17 @@ fun SettingsHubScreen(
                             ) {
                                 readyGames.forEach { g ->
                                     val selected = g.titleId.equals(activeTitleId, ignoreCase = true)
+                                    var chipFocused by remember { mutableStateOf(false) }
                                     Surface(
                                         shape = RoundedCornerShape(999.dp),
                                         color = if (selected) tokens.colors.accent.copy(alpha = 0.22f) else tokens.colors.surface,
                                         border = BorderStroke(
-                                            1.dp,
-                                            if (selected) tokens.colors.accent else tokens.colors.borderSubtle,
+                                            if (chipFocused) 2.dp else 1.dp,
+                                            if (selected || chipFocused) tokens.colors.accent else tokens.colors.borderSubtle,
                                         ),
-                                        modifier = Modifier.clickable { onSelectReadyGame(g.titleId) },
+                                        modifier = Modifier
+                                            .onFocusChanged { chipFocused = it.isFocused }
+                                            .clickable { onSelectReadyGame(g.titleId) },
                                     ) {
                                         Text(
                                             text = g.name.ifBlank { g.titleId },

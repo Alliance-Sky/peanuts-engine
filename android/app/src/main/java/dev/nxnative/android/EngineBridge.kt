@@ -100,7 +100,7 @@ object EngineBridge {
             if (!g.titleId.equals(tid, ignoreCase = true)) continue
             val gameFile = if (g.gameDir.isNotBlank()) File(g.gameDir) else null
             val gameExists = gameFile != null && gameFile.exists() && (!DumpLayout.Direct.`is`(gameFile) || DumpLayout.Direct.filesExist(gameFile))
-            val packExists = g.packDir.isNotBlank() && File(g.packDir).isDirectory
+            val packExists = g.packDir.isNotBlank() && File(g.packDir).isDirectory && Game.ready(g)
             if (gameExists && packExists) return true
         }
         return false
@@ -274,13 +274,13 @@ object EngineBridge {
         Game.load(appCtx).map { g ->
             val gameFile = if (g.gameDir.isNotBlank()) File(g.gameDir) else null
             val gameExists = gameFile != null && gameFile.exists() && (!DumpLayout.Direct.`is`(gameFile) || DumpLayout.Direct.filesExist(gameFile))
-            val packExists = g.packDir.isNotBlank() && File(g.packDir).isDirectory
+            val packExists = g.packDir.isNotBlank() && File(g.packDir).isDirectory && Game.ready(g)
             val status = when {
                 !gameExists -> GameReadinessStatus.MISSING_FILES
                 !packExists -> GameReadinessStatus.NEEDS_PACK
                 else -> GameReadinessStatus.READY
             }
-            val resolvedIconPath = ensureGameIcon(appCtx, g.titleId, g.gameDir)
+            val resolvedIconPath = cachedIconPath(appCtx, g.titleId)
             GameEntry(
                 titleId = g.titleId,
                 name = g.name,

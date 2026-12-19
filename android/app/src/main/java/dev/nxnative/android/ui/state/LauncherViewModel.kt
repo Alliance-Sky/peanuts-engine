@@ -124,6 +124,7 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         ),
     )
     val uiState: StateFlow<LauncherUiState> = _uiState.asStateFlow()
+    @Volatile private var lastExplicitSelectionMs: Long = 0L
 
     private fun persistSelectedReadyTitleId(titleId: String) {
         val tid = titleId.trim().uppercase()
@@ -182,8 +183,12 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
                 val keepSelected = prev.selectedReadyTitleId.takeIf { sel ->
                     sel.isNotBlank() && readyList.any { it.titleId.equals(sel, ignoreCase = true) }
                 }
-                val resolvedSelected = newlyReady
-                    ?: keepSelected
+                val recentlyExplicit = android.os.SystemClock.elapsedRealtime() - lastExplicitSelectionMs < 2000L
+                val resolvedSelected = if (recentlyExplicit && keepSelected != null) {
+                    keepSelected
+                } else {
+                    newlyReady ?: keepSelected
+                }
                     ?: targetGame?.takeIf { it.status == GameReadinessStatus.READY }?.titleId
                     ?: readyList.firstOrNull()?.titleId.orEmpty()
                 if (!resolvedSelected.equals(prev.selectedReadyTitleId, ignoreCase = true)) {
@@ -233,7 +238,10 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
 
     fun selectReadyGame(titleId: String) {
         val tid = titleId.trim().uppercase()
-        if (tid.isNotEmpty()) persistSelectedReadyTitleId(tid)
+        if (tid.isNotEmpty()) {
+            lastExplicitSelectionMs = android.os.SystemClock.elapsedRealtime()
+            persistSelectedReadyTitleId(tid)
+        }
         _uiState.update {
             it.copy(
                 selectedReadyTitleId = if (tid.isNotEmpty()) tid else it.selectedReadyTitleId,
@@ -246,11 +254,11 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
     fun selectSettingsGame(titleId: String) {
         val tid = titleId.trim().uppercase()
         if (tid.isEmpty()) return
+        lastExplicitSelectionMs = android.os.SystemClock.elapsedRealtime()
         persistSelectedReadyTitleId(tid)
         _uiState.update {
             it.copy(
                 selectedReadyTitleId = tid,
-                forceSetupScreen = false,
             )
         }
     }
