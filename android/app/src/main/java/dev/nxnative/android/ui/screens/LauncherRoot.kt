@@ -504,7 +504,7 @@ private fun SingleGameSetupStage(
 ) {
     val tokens = LocalPeanutsTheme.current
     val context = LocalContext.current
-    var directNsp by remember(state.globalSettings) { mutableStateOf(SettingsBridge.directNsp(context)) }
+    var directNsp by remember(state.settings) { mutableStateOf(SettingsBridge.directNsp(context)) }
     val setup = state.setup
     val build = state.buildProgress
     val profile = state.activeProfile
