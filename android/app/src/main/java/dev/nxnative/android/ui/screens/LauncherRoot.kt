@@ -80,7 +80,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.border
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -185,11 +192,11 @@ fun LauncherRoot(
     val canNavigateBack = when {
         state.destination == LauncherDestination.SETTINGS -> true
         state.destination == LauncherDestination.SETUP &&
+            (state.buildProgress.isBuilding || state.buildProgress.isPaused) -> true
+        state.destination == LauncherDestination.SETUP &&
             state.forceSetupScreen &&
             state.isReadyToPlay &&
-            !state.setup.isVerifying &&
-            !state.buildProgress.isBuilding &&
-            !state.buildProgress.isPaused -> true
+            !state.setup.isVerifying -> true
         else -> false
     }
 
@@ -208,6 +215,9 @@ fun LauncherRoot(
                     } else {
                         viewModel.selectDestination(LauncherDestination.SETUP)
                     }
+                }
+                state.buildProgress.isBuilding || state.buildProgress.isPaused -> {
+                    activity.moveTaskToBack(true)
                 }
                 state.forceSetupScreen && state.isReadyToPlay -> {
                     viewModel.returnToReadyScreen()
@@ -236,6 +246,7 @@ fun LauncherRoot(
                             contentPadding = innerPadding,
                             onRefresh = viewModel::refresh,
                             onOpenSettings = { viewModel.selectDestination(LauncherDestination.SETTINGS) },
+                            onOpenSetup = viewModel::openSetupFromSettings,
                             onReturnToReady = viewModel::returnToReadyScreen,
                             onSelectReadyGame = viewModel::selectReadyGame,
                             actions = actions,
@@ -394,6 +405,7 @@ private fun SingleGameFlowWorkspace(
     contentPadding: PaddingValues,
     onRefresh: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenSetup: () -> Unit,
     onReturnToReady: () -> Unit,
     onSelectReadyGame: (String) -> Unit,
     actions: LauncherActions,
@@ -456,6 +468,10 @@ private fun SingleGameFlowWorkspace(
                 if (stage == SingleGameStage.SETUP) {
                     IconButton(onClick = onOpenSettings, enabled = !state.isLoading && !state.setup.isVerifying) {
                         Icon(Icons.Filled.Settings, contentDescription = "Settings")
+                    }
+                } else if (stage == SingleGameStage.READY) {
+                    IconButton(onClick = onOpenSetup) {
+                        Icon(Icons.Filled.FolderOpen, contentDescription = "Add Game or Open Setup")
                     }
                 }
             },
@@ -943,6 +959,15 @@ private fun SingleGameBuildingStage(
                         color = tokens.colors.textSecondary,
                     )
                 }
+                if (build.statusText.isNotBlank()) {
+                    Text(
+                        text = build.statusText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tokens.colors.textSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1051,6 +1076,10 @@ private fun SingleGameBuildingStage(
                 )
             }
 
+            var actionPending by remember(build.isPaused, build.isBuilding) { mutableStateOf(false) }
+            var pauseFocused by remember { mutableStateOf(false) }
+            var stopFocused by remember { mutableStateOf(false) }
+
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier
@@ -1059,8 +1088,12 @@ private fun SingleGameBuildingStage(
             ) {
                 FilledTonalButton(
                     onClick = {
-                        if (build.isPaused) actions.onResumeBuild() else actions.onPauseBuild()
+                        if (!actionPending) {
+                            actionPending = true
+                            if (build.isPaused) actions.onResumeBuild() else actions.onPauseBuild()
+                        }
                     },
+                    enabled = !actionPending,
                     shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = tokens.colors.surfaceElevated,
@@ -1068,7 +1101,9 @@ private fun SingleGameBuildingStage(
                     ),
                     modifier = Modifier
                         .weight(1f)
-                        .height(50.dp),
+                        .height(50.dp)
+                        .onFocusChanged { pauseFocused = it.isFocused }
+                        .then(if (pauseFocused) Modifier.border(2.dp, tokens.colors.accent, RoundedCornerShape(16.dp)) else Modifier),
                 ) {
                     Text(
                         text = if (build.isPaused) "Resume" else "Pause",
@@ -1078,14 +1113,16 @@ private fun SingleGameBuildingStage(
 
                 OutlinedButton(
                     onClick = { showStopConfirm = true },
+                    enabled = !actionPending,
                     shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, tokens.colors.borderSubtle),
+                    border = BorderStroke(if (stopFocused) 2.dp else 1.dp, if (stopFocused) tokens.colors.accent else tokens.colors.borderSubtle),
                     colors = ButtonDefaults.outlinedButtonColors(
                         contentColor = tokens.colors.textPrimary,
                     ),
                     modifier = Modifier
                         .weight(1f)
-                        .height(50.dp),
+                        .height(50.dp)
+                        .onFocusChanged { stopFocused = it.isFocused },
                 ) {
                     Text("Stop", fontWeight = FontWeight.Medium)
                 }
@@ -1121,10 +1158,11 @@ private fun SingleGameReadyStage(
         initialPage = selectedIndex,
         pageCount = { if (multiGame) readyGames.size else 1 },
     )
-    var lastSettledPage by remember { mutableIntStateOf(selectedIndex) }
+    var lastSettledPage by remember(multiGame, readyGames.size) { mutableIntStateOf(selectedIndex) }
+    val currentOnSelectReadyGame by rememberUpdatedState(onSelectReadyGame)
 
     if (multiGame) {
-        LaunchedEffect(selectedIndex, readyGames.size) {
+        LaunchedEffect(selectedIndex, readyGames.size, pagerState.isScrollInProgress) {
             if (selectedIndex in readyGames.indices &&
                 selectedIndex != pagerState.currentPage &&
                 !pagerState.isScrollInProgress
@@ -1133,13 +1171,13 @@ private fun SingleGameReadyStage(
                 pagerState.animateScrollToPage(selectedIndex)
             }
         }
-        LaunchedEffect(pagerState.settledPage) {
+        LaunchedEffect(pagerState.settledPage, readyGames) {
             val page = pagerState.settledPage
-            if (page != lastSettledPage) {
+            val settled = readyGames.getOrNull(page)
+            if (page != lastSettledPage || (settled != null && !settled.titleId.equals(state.selectedReadyTitleId, ignoreCase = true))) {
                 lastSettledPage = page
-                val settled = readyGames.getOrNull(page)
                 if (settled != null && !settled.titleId.equals(state.selectedReadyTitleId, ignoreCase = true)) {
-                    onSelectReadyGame(settled.titleId)
+                    currentOnSelectReadyGame(settled.titleId)
                 }
             }
         }
@@ -1159,7 +1197,30 @@ private fun SingleGameReadyStage(
         ?: profile?.titleId?.ifBlank { null }
         ?: cfg.targetTitleId
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .onPreviewKeyEvent { keyEvent ->
+                if (!multiGame || keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (keyEvent.key) {
+                    Key.DirectionLeft -> {
+                        val prev = (pagerState.currentPage - 1).coerceAtLeast(0)
+                        if (prev != pagerState.currentPage) {
+                            scope.launch { pagerState.animateScrollToPage(prev) }
+                            true
+                        } else false
+                    }
+                    Key.DirectionRight -> {
+                        val next = (pagerState.currentPage + 1).coerceAtMost(readyGames.lastIndex)
+                        if (next != pagerState.currentPage) {
+                            scope.launch { pagerState.animateScrollToPage(next) }
+                            true
+                        } else false
+                    }
+                    else -> false
+                }
+            },
+    ) {
         val wideLandscape = maxWidth >= 600.dp && maxWidth > maxHeight
         val coverSize = when {
             wideLandscape && maxHeight < 440.dp -> 176.dp
@@ -1337,7 +1398,40 @@ private fun SingleGameReadyStage(
                     }
                 }
 
+                if (state.buildProgress.isError && state.buildProgress.statusText.isNotBlank()) {
+                    Spacer(Modifier.height(12.dp))
+                    Surface(
+                        shape = MaterialTheme.shapes.medium,
+                        color = tokens.colors.statusError.copy(alpha = 0.14f),
+                        border = BorderStroke(1.dp, tokens.colors.statusError.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.ErrorOutline,
+                                contentDescription = null,
+                                tint = tokens.colors.statusError,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = state.buildProgress.statusText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = tokens.colors.textPrimary,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+
                 Spacer(Modifier.height(if (wideLandscape) 20.dp else 24.dp))
+
+                var playFocused by remember { mutableStateOf(false) }
+                var settingsFocused by remember { mutableStateOf(false) }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1357,7 +1451,9 @@ private fun SingleGameReadyStage(
                         ),
                         modifier = Modifier
                             .weight(1f)
-                            .height(52.dp),
+                            .height(52.dp)
+                            .onFocusChanged { playFocused = it.isFocused }
+                            .then(if (playFocused) Modifier.border(2.dp, Color.White, RoundedCornerShape(16.dp)) else Modifier),
                     ) {
                         Icon(Icons.Filled.PlayArrow, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
@@ -1365,7 +1461,12 @@ private fun SingleGameReadyStage(
                     }
 
                     FilledTonalButton(
-                        onClick = onOpenSettings,
+                        onClick = {
+                            if (game != null && !game.titleId.equals(state.selectedReadyTitleId, ignoreCase = true)) {
+                                onSelectReadyGame(game.titleId)
+                            }
+                            onOpenSettings()
+                        },
                         shape = RoundedCornerShape(16.dp),
                         colors = ButtonDefaults.filledTonalButtonColors(
                             containerColor = tokens.colors.surfaceElevated,
@@ -1373,7 +1474,9 @@ private fun SingleGameReadyStage(
                         ),
                         modifier = Modifier
                             .weight(1f)
-                            .height(52.dp),
+                            .height(52.dp)
+                            .onFocusChanged { settingsFocused = it.isFocused }
+                            .then(if (settingsFocused) Modifier.border(2.dp, tokens.colors.accent, RoundedCornerShape(16.dp)) else Modifier),
                     ) {
                         Icon(Icons.Filled.Settings, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
@@ -1431,11 +1534,24 @@ private fun SingleGameReadyStage(
     }
 }
 
+private val gameIconCache = android.util.LruCache<String, ImageBitmap>(24)
+private val missingIconKeys = java.util.Collections.synchronizedSet(HashSet<String>())
+
 @Composable
 private fun rememberGameIconBitmap(iconPath: String, titleId: String, sourcePath: String = ""): androidx.compose.runtime.State<ImageBitmap?> {
     val ctx = LocalContext.current.applicationContext
-    return produceState<ImageBitmap?>(initialValue = null, iconPath, titleId, sourcePath) {
-        value = withContext(Dispatchers.IO) {
+    val cacheKey = "${titleId.trim().uppercase()}|$iconPath|$sourcePath"
+    val cached = gameIconCache.get(cacheKey)
+    return produceState<ImageBitmap?>(initialValue = cached, cacheKey) {
+        if (cached != null) {
+            value = cached
+            return@produceState
+        }
+        if (missingIconKeys.contains(cacheKey)) {
+            value = null
+            return@produceState
+        }
+        val decoded = withContext(Dispatchers.IO) {
             val resolved = when {
                 iconPath.isNotBlank() && File(iconPath).isFile -> iconPath
                 else -> EngineBridge.cachedIconPath(ctx, titleId).ifBlank {
@@ -1447,6 +1563,13 @@ private fun rememberGameIconBitmap(iconPath: String, titleId: String, sourcePath
             if (!f.isFile) return@withContext null
             runCatching { BitmapFactory.decodeFile(f.absolutePath)?.asImageBitmap() }.getOrNull()
         }
+        if (decoded != null) {
+            gameIconCache.put(cacheKey, decoded)
+            missingIconKeys.remove(cacheKey)
+        } else {
+            missingIconKeys.add(cacheKey)
+        }
+        value = decoded
     }
 }
 
