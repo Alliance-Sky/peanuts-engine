@@ -382,6 +382,16 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private fun clearBannerIfNoRowErrors(setup: SetupSelections, build: BuildProgressState): BuildProgressState {
+        val anyErr = setup.keysError.isNotBlank() ||
+            setup.firmwareError.isNotBlank() ||
+            setup.gameError.isNotBlank() ||
+            setup.updateError.isNotBlank() ||
+            setup.dlcError.isNotBlank() ||
+            setup.packError.isNotBlank()
+        return if (!anyErr && build.isError) build.copy(isError = false, statusText = "") else build
+    }
+
     fun setGameFolderSelected(
         path: String,
         label: String,
@@ -389,65 +399,69 @@ class LauncherViewModel(application: Application) : AndroidViewModel(application
         includesSupportedUpdate: Boolean = false,
     ) {
         _uiState.update { state ->
+            val updated = state.setup.copy(
+                isVerifying = false,
+                verifyingLabel = "",
+                gameFolderPath = path,
+                gameFolderLabel = label,
+                gameIsNupOrDump = isNupOrDump,
+                gameIncludesSupportedUpdate = includesSupportedUpdate,
+                gameError = "",
+                updateError = if (isNupOrDump || includesSupportedUpdate) "" else state.setup.updateError,
+                dlcError = if (isNupOrDump) "" else state.setup.dlcError,
+            )
             state.copy(
-                setup = state.setup.copy(
-                    isVerifying = false,
-                    verifyingLabel = "",
-                    gameFolderPath = path,
-                    gameFolderLabel = label,
-                    gameIsNupOrDump = isNupOrDump,
-                    gameIncludesSupportedUpdate = includesSupportedUpdate,
-                    gameError = "",
-                    updateError = if (isNupOrDump || includesSupportedUpdate) "" else state.setup.updateError,
-                    dlcError = if (isNupOrDump) "" else state.setup.dlcError,
-                ),
-                buildProgress = state.buildProgress.copy(isError = false, statusText = ""),
+                setup = updated,
+                buildProgress = clearBannerIfNoRowErrors(updated, state.buildProgress),
             )
         }
     }
 
     fun setUpdateFolderSelected(path: String, label: String) {
         _uiState.update { state ->
+            val updated = state.setup.copy(
+                isVerifying = false,
+                verifyingLabel = "",
+                updateFolderPath = path,
+                updateFolderLabel = label,
+                updateError = "",
+            )
             state.copy(
-                setup = state.setup.copy(
-                    isVerifying = false,
-                    verifyingLabel = "",
-                    updateFolderPath = path,
-                    updateFolderLabel = label,
-                    updateError = "",
-                ),
-                buildProgress = state.buildProgress.copy(isError = false, statusText = ""),
+                setup = updated,
+                buildProgress = clearBannerIfNoRowErrors(updated, state.buildProgress),
             )
         }
     }
 
     fun setPackImported(path: String, label: String) {
         _uiState.update { state ->
+            val updated = state.setup.copy(
+                packPath = path,
+                packLabel = label,
+                packError = "",
+                isVerifying = false,
+                verifyingLabel = "",
+            )
             state.copy(
-                setup = state.setup.copy(
-                    packPath = path,
-                    packLabel = label,
-                    packError = "",
-                    isVerifying = false,
-                    verifyingLabel = "",
-                ),
-                buildProgress = state.buildProgress.copy(isError = false, statusText = ""),
+                setup = updated,
+                buildProgress = clearBannerIfNoRowErrors(updated, state.buildProgress),
             )
         }
     }
 
     fun setDlcFolderSelected(path: String, label: String, count: Int = 0) {
         _uiState.update { state ->
+            val updated = state.setup.copy(
+                isVerifying = false,
+                verifyingLabel = "",
+                dlcFolderPath = path,
+                dlcFolderLabel = label,
+                dlcCount = count,
+                dlcError = "",
+            )
             state.copy(
-                setup = state.setup.copy(
-                    isVerifying = false,
-                    verifyingLabel = "",
-                    dlcFolderPath = path,
-                    dlcFolderLabel = label,
-                    dlcCount = count,
-                    dlcError = "",
-                ),
-                buildProgress = state.buildProgress.copy(isError = false, statusText = ""),
+                setup = updated,
+                buildProgress = clearBannerIfNoRowErrors(updated, state.buildProgress),
             )
         }
     }

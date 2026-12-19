@@ -962,12 +962,13 @@ static int font_scan(FontJob *fj, const char *dir, int depth) {
 // inside are already AES-encrypted and partly LZ4-compressed, so a general-purpose zip tool gains little by deflating them again) — the stored path
 // above is the one that actually matters for speed, and is the zero-copy one.
 static int font_try_zip_deflate(FontJob *fj, int zip_fd, uint64_t data_off, uint64_t comp_size, const char *out_dir) {
-    char tmp[1300]; snprintf(tmp, sizeof tmp, "%s/.fontscan.tmp", out_dir);
+    static const uint64_t MAX_FONT_NCA_BYTES = 128ULL * 1024ULL * 1024ULL;
+    char tmp[1300]; snprintf(tmp, sizeof tmp, "%s/.fontscan-%ld-%llu.tmp", out_dir, (long)getpid(), (unsigned long long)data_off);
     FILE *o = fopen(tmp, "wb"); if (!o) { nx_err("cannot create %s: %s", tmp, strerror(errno)); return -1; }
     z_stream zs; memset(&zs, 0, sizeof zs);
     if (inflateInit2(&zs, -15) != Z_OK) { fclose(o); unlink(tmp); nx_err("zip: zlib init failed"); return -1; }   // -15: raw deflate (no zlib/gzip header), the zip member format
     uint8_t inbuf[1 << 16], outbuf[1 << 16];
-    uint64_t remaining = comp_size, pos = data_off;
+    uint64_t remaining = comp_size, pos = data_off, written = 0;
     int zrc = Z_OK, io_err = 0;
     for (;;) {
         if (zs.avail_in == 0) {
@@ -979,7 +980,11 @@ static int font_try_zip_deflate(FontJob *fj, int zip_fd, uint64_t data_off, uint
         zs.next_out = outbuf; zs.avail_out = sizeof outbuf;
         zrc = inflate(&zs, Z_NO_FLUSH);
         size_t have = sizeof outbuf - zs.avail_out;
-        if (have && fwrite(outbuf, 1, have, o) != have) { io_err = 1; break; }
+        if (have) {
+            written += have;
+            if (written > MAX_FONT_NCA_BYTES) { nx_err("zip: deflated entry exceeds 128 MiB limit"); io_err = 1; break; }
+            if (fwrite(outbuf, 1, have, o) != have) { io_err = 1; break; }
+        }
         if (zrc == Z_STREAM_END || zrc != Z_OK) break;
     }
     inflateEnd(&zs);
