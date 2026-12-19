@@ -717,6 +717,89 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
         });
     }
 
+    /**
+     * Ensures an imported profile override has a compiled <TITLEID>.profile.bin on disk
+     * by asking :pack (PackService.MSG_COMPILE_PROFILE) to run gen_runtime_profile.py.
+     * Must be called off the main thread. Returns null on success or when not needed.
+     */
+    private String ensureImportedProfileBinSync(String titleId) {
+        if (!BuildConfig.NX_GENERIC_HOST || titleId == null || titleId.trim().isEmpty()) return null;
+        final String id = titleId.trim().toUpperCase(Locale.ROOT);
+        ProfileOverride.init(getFilesDir());
+        if (!ProfileOverride.isActive(id) || ProfileOverride.findProfileBin(id) != null) return null;
+
+        final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+        final boolean[] okOut = new boolean[] { false };
+        final String[] errOut = new String[] { "Timed out compiling imported game profile." };
+        final android.os.HandlerThread replyThread = new android.os.HandlerThread("profile-compile-reply");
+        replyThread.start();
+        final android.os.Messenger replyTo = new android.os.Messenger(new android.os.Handler(replyThread.getLooper(), msg -> {
+            if (msg.what == PackService.MSG_COMPILE_PROFILE_DONE) {
+                Bundle b = msg.getData();
+                okOut[0] = b.getBoolean(PackService.KEY_PROFILE_OK, false);
+                errOut[0] = b.getString(PackService.KEY_PROFILE_ERROR, "");
+                latch.countDown();
+                return true;
+            }
+            return false;
+        }));
+
+        final Context appCtx = getApplicationContext();
+        final android.content.ServiceConnection conn = new android.content.ServiceConnection() {
+            @Override public void onServiceConnected(android.content.ComponentName name, android.os.IBinder binder) {
+                try {
+                    android.os.Messenger svc = new android.os.Messenger(binder);
+                    android.os.Message req = android.os.Message.obtain(null, PackService.MSG_COMPILE_PROFILE);
+                    Bundle b = new Bundle();
+                    b.putString(PackService.KEY_PROFILE_TITLE, id);
+                    req.setData(b);
+                    req.replyTo = replyTo;
+                    svc.send(req);
+                } catch (Exception e) {
+                    errOut[0] = "Could not send profile compile request: " + e.getMessage();
+                    latch.countDown();
+                }
+            }
+            @Override public void onServiceDisconnected(android.content.ComponentName name) {
+                errOut[0] = "Packer service disconnected while compiling game profile.";
+                latch.countDown();
+            }
+            @Override public void onBindingDied(android.content.ComponentName name) {
+                errOut[0] = "Packer service stopped while compiling game profile.";
+                latch.countDown();
+            }
+            @Override public void onNullBinding(android.content.ComponentName name) {
+                errOut[0] = "Packer service refused binding for profile compilation.";
+                latch.countDown();
+            }
+        };
+
+        boolean bound = false;
+        try {
+            bound = appCtx.bindService(new Intent(appCtx, PackService.class), conn, Context.BIND_AUTO_CREATE);
+            if (!bound) return "Could not start packer service to compile imported profile.";
+            if (!latch.await(60, java.util.concurrent.TimeUnit.SECONDS)) {
+                return "Timed out compiling imported game profile.";
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "Interrupted while compiling imported game profile.";
+        } catch (Exception e) {
+            return "Could not compile imported game profile: " + e.getMessage();
+        } finally {
+            if (bound) {
+                try { appCtx.unbindService(conn); } catch (Exception ignored) {}
+            }
+            replyThread.quitSafely();
+        }
+        if (!okOut[0]) {
+            return (errOut[0] != null && !errOut[0].isEmpty()) ? errOut[0] : "Could not compile imported game profile.";
+        }
+        return ProfileOverride.findProfileBin(id) != null
+                ? null
+                : "Imported profile compiled but profile.bin is still missing.";
+    }
+
     private void clearSelectedGameInputs() {
         selectedGameFolder = null;
         selectedBaseInput = null;
@@ -744,8 +827,18 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                     if (in == null) throw new java.io.IOException("Could not open selected profile file.");
                     res = ProfileOverride.importStream(getFilesDir(), in, displayName);
                 }
+                String compileNote = "";
+                if (BuildConfig.NX_GENERIC_HOST && ProfileOverride.findProfileBin(res.titleId) == null) {
+                    runOnUiThread(() -> {
+                        if (uiHandle != null) uiHandle.setVerifying(true, "Compiling game profile...");
+                    });
+                    String compileErr = ensureImportedProfileBinSync(res.titleId);
+                    if (compileErr != null && !compileErr.isEmpty()) {
+                        compileNote = " (profile.bin pending: " + compileErr + ")";
+                    }
+                }
                 clearSelectedGameInputs();
-                String status = "Imported profile: " + res.name + " (" + res.titleId + ") — active for Setup & Play";
+                String status = "Imported profile: " + res.name + " (" + res.titleId + ") — active for Setup & Play" + compileNote;
                 runOnUiThread(() -> {
                     if (uiHandle != null) {
                         uiHandle.clearGameSelections();
@@ -1432,6 +1525,17 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                     gameLaunching = false;
                     if (isFinishing() || isDestroyed()) return;
                     Toast.makeText(this, "Game files or built pack are missing. Rebuild from Setup.", Toast.LENGTH_LONG).show();
+                    if (uiHandle != null) uiHandle.requestRefresh();
+                });
+                return;
+            }
+            String profileErr = ensureImportedProfileBinSync(g.titleId);
+            if (profileErr != null) {
+                final String errMsg = profileErr;
+                runOnUiThread(() -> {
+                    gameLaunching = false;
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(this, errMsg, Toast.LENGTH_LONG).show();
                     if (uiHandle != null) uiHandle.requestRefresh();
                 });
                 return;

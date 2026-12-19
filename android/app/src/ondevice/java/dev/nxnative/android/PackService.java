@@ -71,6 +71,9 @@ public final class PackService extends Service {
     static final int MSG_UPGRADE = 4, MSG_UPGRADE_DONE = 5;
     /** PEANUTS: the shaders of a game's files mods (modShaders below, dev.peanuts.mods.ModShaders): asked with replyTo, answered with MSG_MOD_SHADERS_DONE; MSG_MOD_SHADERS_STOP ends it */
     static final int MSG_MOD_SHADERS = 6, MSG_MOD_SHADERS_DONE = 7, MSG_MOD_SHADERS_STOP = 8;
+    /** PEANUTS: compile an imported profile's <TITLEID>.profile.bin on demand (MainActivity import / pre-launch fallback); answered with MSG_COMPILE_PROFILE_DONE */
+    static final int MSG_COMPILE_PROFILE = 9, MSG_COMPILE_PROFILE_DONE = 10;
+    static final String KEY_PROFILE_TITLE = "title", KEY_PROFILE_OK = "ok", KEY_PROFILE_ERROR = "error";
     private static final String TAG = "nxpack", CHANNEL = "pack";
     private static final int NOTE = 1;
     /** Starts of one step the process may not live through before the job fails (Job.start) */
@@ -1119,6 +1122,93 @@ public final class PackService extends Service {
         r.setData(b);
         try { to.send(r); } catch (RemoteException e) { Log.w(TAG, "mod shaders: the launcher is gone: " + e); }
     }
+
+    /**
+     * MSG_COMPILE_PROFILE from a bound client (MainActivity on profile import or pre-launch fallback):
+     * runs gen_runtime_profile.py in :pack to produce <TITLEID>.profile.bin without a full game build.
+     */
+    private void compileProfile(Message m) {
+        Messenger to = m.replyTo;
+        if (to == null) return;
+        Bundle d = m.getData();
+        String title = d.getString(KEY_PROFILE_TITLE, "").trim().toUpperCase(Locale.ROOT);
+        if (!title.matches("[0-9A-Fa-f]{16}")) {
+            compileProfileDone(to, false, "Invalid title ID for profile compilation.");
+            return;
+        }
+        ProfileOverride.init(getFilesDir());
+        if (!BuildConfig.NX_GENERIC_HOST || !ProfileOverride.isActive(title) || ProfileOverride.findProfileBin(title) != null) {
+            compileProfileDone(to, true, "");
+            return;
+        }
+        if (engine.simulated()) {
+            compileProfileDone(to, false, "Simulated packer cannot compile imported game profiles.");
+            return;
+        }
+        if (worker != null || shortTool != null) {
+            compileProfileDone(to, false, "Another build task is currently running. Wait for it to finish and try again.");
+            return;
+        }
+        shortTool = "profile compile";
+        Thread t = new Thread(() -> {
+            boolean ok = false;
+            String err = "";
+            long t0 = SystemClock.elapsedRealtime();
+            try {
+                ProfileOverride.init(getFilesDir());
+                File outBin = ProfileOverride.profileBinFile(title);
+                if (outBin == null || outBin.getParentFile() == null) {
+                    err = "Imported profile directory not found for " + title + ".";
+                } else {
+                    File logDir = new File(getFilesDir(), "peanuts/profile_override");
+                    logDir.mkdirs();
+                    File log = new File(logDir, "compile-" + title + ".log");
+                    Files.write(log.toPath(), new byte[0]);
+                    File tmpBin = new File(outBin.getParentFile(), outBin.getName() + ".tmp");
+                    tmpBin.delete();
+                    int prc = engine.run("dm/peanuts/profile/gen_runtime_profile.py",
+                            new String[] {"profile", title, tmpBin.getPath()}, log.getPath());
+                    if (prc != 0 || !tmpBin.isFile() || tmpBin.length() == 0) {
+                        tmpBin.delete();
+                        String tail = "";
+                        try {
+                            for (String ln : Files.readAllLines(log.toPath(), StandardCharsets.UTF_8)) {
+                                String tr = ln.trim();
+                                if (!tr.isEmpty()) tail = tr;
+                            }
+                        } catch (IOException ignored) {}
+                        err = "Could not compile imported game profile (rc=" + prc + ")" + (tail.isEmpty() ? "." : ": " + tail);
+                    } else {
+                        Files.move(tmpBin.toPath(), outBin.toPath(),
+                                java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                                java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                        ok = true;
+                    }
+                }
+            } catch (Throwable e) {
+                Log.e(TAG, "compileProfile", e);
+                err = "Profile compilation failed: " + e.getMessage();
+            } finally {
+                Log.i(TAG, "compileProfile: " + title + " ok=" + ok + " in " + (SystemClock.elapsedRealtime() - t0) + " ms" + (err.isEmpty() ? "" : ": " + err));
+                final boolean fOk = ok;
+                final String fErr = err;
+                main.post(() -> {
+                    compileProfileDone(to, fOk, fErr);
+                    finishShortTool();
+                });
+            }
+        }, "nxpack-profile");
+        t.start();
+    }
+
+    private static void compileProfileDone(Messenger to, boolean ok, String error) {
+        Message r = Message.obtain(null, MSG_COMPILE_PROFILE_DONE);
+        Bundle b = new Bundle();
+        b.putBoolean(KEY_PROFILE_OK, ok);
+        b.putString(KEY_PROFILE_ERROR, error == null ? "" : error);
+        r.setData(b);
+        try { to.send(r); } catch (RemoteException e) { Log.w(TAG, "compileProfile: the launcher is gone: " + e); }
+    }
     // PEANUTS end
 
     /** Waits while the policy pauses the job; false when the job is to stop */
@@ -1957,6 +2047,9 @@ public final class PackService extends Service {
                 return true;
             case MSG_MOD_SHADERS_STOP:   // PEANUTS: Play without them
                 if (modShadersRunning) engine.interrupt();
+                return true;
+            case MSG_COMPILE_PROFILE:   // PEANUTS: on-demand imported profile.bin compile
+                compileProfile(m);
                 return true;
             default:
                 return false;
