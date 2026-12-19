@@ -39,21 +39,27 @@ public final class Screens {
      * Start on the TV, or on the other screen with Swap screens, when there is one and Android allows it. If it disappears or Android
      * rejects the launch, retry on the launcher's display with the original intent. A launcher that is on a TV itself (Samsung DeX) starts the game there.
      */
-    public static void startGame(Activity launcher, Intent intent) {
+    public static boolean startGame(Activity launcher, Intent intent) {
         int own = displayOf(launcher);
         Display tv = PeanutsPrefs.tvPlay(launcher) && role(launcher, launcher.getDisplay()) != ScreenRole.TV ? tv(launcher, own) : null;
         if (tv != null && startOn(launcher, new Intent(intent).putExtra(TV, true), tv.getDisplayId())) {
             Log.i("peanuts", "the game starts on the TV or monitor: " + describe(launcher, tv));
             GameReturn.startedOn(launcher, tv.getDisplayId());
-            return;
+            return true;
         }
         Display d = PeanutsPrefs.swapScreens(launcher) ? otherScreen(launcher) : null;
         if (d != null && startOn(launcher, intent, d.getDisplayId())) {
             GameReturn.startedOn(launcher, d.getDisplayId());
-            return;
+            return true;
         }
-        GameReturn.startedOn(launcher, Display.INVALID_DISPLAY);
-        launcher.startActivity(intent);
+        try {
+            launcher.startActivity(intent);
+            GameReturn.startedOn(launcher, Display.INVALID_DISPLAY);
+            return true;
+        } catch (android.content.ActivityNotFoundException | SecurityException | IllegalArgumentException e) {
+            Log.w("peanuts", "could not start game activity", e);
+            return false;
+        }
     }
 
     /**
@@ -70,7 +76,7 @@ public final class Screens {
                 launcher.startActivity(there, ActivityOptions.makeBasic().setLaunchDisplayId(id).toBundle());
                 return true;
             }
-        } catch (SecurityException | IllegalArgumentException e) {
+        } catch (android.content.ActivityNotFoundException | SecurityException | IllegalArgumentException e) {
             Log.w("peanuts", "display " + id + " refused the game", e);
         }
         return false;

@@ -109,6 +109,13 @@ public final class GameActivity extends androidx.activity.ComponentActivity impl
         // This game's own host (libnxhost_<title ID>.so, with its profile compiled in): a game this APK has no profile for gets a sentence, not a crash
         String id = String.valueOf(getIntent().getStringExtra("title_id"));
         // The run's exit record and the uncaught-exception handler (ExitWatch): first, so even a failure below reaches the launcher's notice. A new record only for a new run
+        if (saved == null && id != null && !"null".equals(id) && !id.isEmpty()) {
+            try {
+                File rec = new File(getFilesDir(), "last-exit.txt");
+                String body = "title=" + id + "\npid=" + android.os.Process.myPid() + "\nstate=running\nstarted=" + System.currentTimeMillis() + "\n";
+                java.nio.file.Files.write(rec.toPath(), body.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            } catch (IOException ignored) { }
+        }
         try {
             Native.load(id);
         } catch (IllegalStateException e) {
@@ -1130,7 +1137,12 @@ public final class GameActivity extends androidx.activity.ComponentActivity impl
 
     private void start() {
         String id = getIntent().getStringExtra("title_id"), name = getIntent().getStringExtra("name");
-        File game = new File(getIntent().getStringExtra("game")), packDir = new File(getIntent().getStringExtra("pack"));
+        String gamePath = getIntent().getStringExtra("game"), packPath = getIntent().getStringExtra("pack");
+        if (gamePath == null || gamePath.isEmpty() || packPath == null || packPath.isEmpty()) {
+            fail("Missing game or pack path. Try launching again from Home.");
+            return;
+        }
+        File game = new File(gamePath), packDir = new File(packPath);
         File files = getExternalFilesDir(null);
         try {
             Pack pack = Pack.read(packDir);
@@ -1457,6 +1469,12 @@ public final class GameActivity extends androidx.activity.ComponentActivity impl
     }
 
     private void end() {
+        try {
+            File rec = new File(getFilesDir(), "last-exit.txt");
+            if (rec.isFile()) {
+                java.nio.file.Files.write(rec.toPath(), "state=stopped\n".getBytes(java.nio.charset.StandardCharsets.UTF_8), java.nio.file.StandardOpenOption.APPEND);
+            }
+        } catch (IOException ignored) { }
         backToFrontend();
         finish();
         // On its own handler: onDestroy clears ui's callbacks

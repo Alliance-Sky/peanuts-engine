@@ -660,7 +660,7 @@ public final class BuildPipeline {
     public static void attach(int id, BuildListener l) {
         if (l == null) return;
         LISTENERS.put(id, l);
-        if (running == id) { String s = lastStep, d = lastDetail; int p = lastPercent; MAIN.post(() -> l.progress(s, p, d)); }
+        if (running == id && !held()) { String s = lastStep, d = lastDetail; int p = lastPercent; MAIN.post(() -> l.progress(s, p, d)); }
     }
 
     public static void detach(int id) { LISTENERS.remove(id); }
@@ -684,6 +684,7 @@ public final class BuildPipeline {
     }
 
     static void progress(int id, String step, int percent, String detail) {
+        if (held()) return;
         if (id == running) {
             lastStep = step; lastPercent = percent; lastDetail = detail;
             if ("import".equals(step)) clockStage(BuildHistory.IMPORT, 0, 0);
@@ -693,6 +694,11 @@ public final class BuildPipeline {
         }
         BuildListener l = LISTENERS.get(id);
         if (l != null) MAIN.post(() -> l.progress(step, percent, detail));
+    }
+
+    static void paused(int id, String message) {
+        if (id == running) { running = 0; }
+        changed();
     }
 
     static void finish(int id, boolean ok, String message, String code) {

@@ -483,22 +483,30 @@ public final class BuildService extends Service {
         // A pause is not this game's end: the packer's own Pause (its notification, Home's Prepare card), the control interface's job pause, or a pause
         // Android made (the daily limit, a start it refused). The game goes back to the front and the queue keeps it; Stop and Cancel stop this game only
         boolean packerPaused = !ok && BuildListener.CANCELLED.equals(code) && !cancelled;
+        boolean paused = false;
         if (timedOut && !ok) {
             q.requeue(it.id);
+            q.hold();
             message = "Paused: Android allows only so much background work a day. The build of " + name + " goes on when you open the app.";
             code = BuildListener.CANCELLED;
             ok = false;
+            paused = true;
         } else if (!ok && (pausing || packerPaused)) {
             q.requeue(it.id);
             q.hold();
             log("queue: paused" + (packerPaused ? " (the packer's job paused)" : "") + "; " + name + " goes on first when the queue is resumed");
+            paused = true;
         } else q.finish(it.id, ok, code, message, System.currentTimeMillis());
         if (q.saveFailed != null) log("queue: its file could not be written (" + q.saveFailed + ")");
         lastOk = ok;
         lastMessage = message;
         int fid = it.id;
         id = 0;
-        BuildPipeline.finish(fid, ok, message, code);
+        if (paused) {
+            BuildPipeline.paused(fid, message);
+        } else {
+            BuildPipeline.finish(fid, ok, message, code);
+        }
     }
 
     /** Android's record of how this app's own process ended since `since` (wall clock, ms), the newest such end; null when there is none */
