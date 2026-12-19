@@ -161,17 +161,34 @@ final class PackZip {
         return top;
     }
 
+    private static final int MAX_TSV_BYTES = 1 << 20;
+    private static final int MAX_EXTRACT_FILES = 10_000;
+    private static final long MAX_EXTRACT_BYTES = 4L * 1024L * 1024L * 1024L;
+
+    private static byte[] readLimited(InputStream in, int maxBytes) throws IOException {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int total = 0, n;
+        while ((n = in.read(buf)) > 0) {
+            total += n;
+            if (total > maxBytes) throw new IOException("pack.tsv exceeds maximum allowed size");
+            out.write(buf, 0, n);
+        }
+        return out.toByteArray();
+    }
+
     /** The title ID pack.tsv names (upper case), of a zip or a pack folder */
     static String titleOf(File source) throws IOException {
         byte[] tsv;
         if (source.isDirectory()) {
             File f = new File(source, "pack.tsv");
             if (!f.isFile()) throw new IOException(source + " has no pack.tsv: not a pack folder");
+            if (f.length() > MAX_TSV_BYTES) throw new IOException("pack.tsv exceeds maximum allowed size");
             tsv = Files.readAllBytes(f.toPath());
         } else {
             try (ZipFile zf = new ZipFile(source)) {
                 ZipEntry e = zf.getEntry(prefix(zf) + "pack.tsv");
-                try (InputStream in = zf.getInputStream(e)) { tsv = Streams.readAll(in); }   // PEANUTS: Android 12 (Streams: the same call from API 33)
+                try (InputStream in = zf.getInputStream(e)) { tsv = readLimited(in, MAX_TSV_BYTES); }
             } catch (java.util.zip.ZipException e) {
                 throw new IOException(source.getName() + " is not a zip file (" + e.getMessage() + ")");
             }
@@ -187,11 +204,15 @@ final class PackZip {
         try (ZipFile zf = new ZipFile(zip)) {
             String prefix = prefix(zf);
             List<ZipEntry> all = new ArrayList<>();
-            for (Enumeration<? extends ZipEntry> en = zf.entries(); en.hasMoreElements(); ) all.add(en.nextElement());
+            for (Enumeration<? extends ZipEntry> en = zf.entries(); en.hasMoreElements(); ) {
+                if (all.size() >= MAX_EXTRACT_FILES) throw new IOException("the zip has too many entries (limit " + MAX_EXTRACT_FILES + ")");
+                all.add(en.nextElement());
+            }
             for (ZipEntry e : all) safeName(e.getName(), prefix);   // the whole zip first: nothing is written from a zip with one bad name
             if (!to.mkdirs()) throw new IOException("cannot create " + to);
             String root = to.getCanonicalPath() + File.separator;
             byte[] b = new byte[1 << 16];
+            long totalBytes = 0;
             for (ZipEntry e : all) {
                 String n = safeName(e.getName(), prefix);
                 if (n == null) continue;
@@ -203,7 +224,11 @@ final class PackZip {
                 if (f.exists()) throw new IOException("the zip has " + n + " twice");
                 try (InputStream in = zf.getInputStream(e); OutputStream out = new FileOutputStream(f)) {   // ZipFile checks each entry's CRC as it reads
                     int k;
-                    while ((k = in.read(b)) > 0) out.write(b, 0, k);
+                    while ((k = in.read(b)) > 0) {
+                        totalBytes += k;
+                        if (totalBytes > MAX_EXTRACT_BYTES) throw new IOException("the zip exceeds the maximum extracted pack size");
+                        out.write(b, 0, k);
+                    }
                     ((FileOutputStream) out).getFD().sync();
                 }
             }

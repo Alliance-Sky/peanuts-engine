@@ -424,6 +424,29 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
     }
 
     @Override
+    public void onClearUpdateFolder() {
+        if (isSetupBusy()) return;
+        selectedUpdateFolder = null;
+        selectedUpdateFile = null;
+        if (uiHandle != null) uiHandle.setUpdateFolder("", "");
+    }
+
+    @Override
+    public void onClearDlcFolder() {
+        if (isSetupBusy()) return;
+        selectedDlcFolder = null;
+        selectedDlcFiles = new ArrayList<>();
+        if (uiHandle != null) uiHandle.setDlcFolder("", "", 0);
+    }
+
+    @Override
+    public void onClearImportedPack() {
+        if (isSetupBusy()) return;
+        importedPackDir = null;
+        if (uiHandle != null) uiHandle.setPackImported("", "");
+    }
+
+    @Override
     public void onSetupAndBuild() {
         startSetupAndBuild();
     }
@@ -643,6 +666,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
         selectedUpdateFile = null;
         selectedDlcFolder = null;
         selectedDlcFiles = new ArrayList<>();
+        importedPackDir = null;
     }
 
     private void importProfileFromUriAsync(Uri uri) {
@@ -783,6 +807,15 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                         uiHandle.requestRefresh();
                     }
                 });
+                File curGame = selectedGameFolder;
+                if (curGame != null && curGame.isDirectory()) {
+                    validateAndApplyGameFolder(curGame);
+                } else {
+                    File curUpd = selectedUpdateFolder;
+                    if (curUpd != null && curUpd.isDirectory()) validateAndApplyUpdateFolder(curUpd);
+                    File curDlc = selectedDlcFolder;
+                    if (curDlc != null && curDlc.isDirectory()) validateAndApplyDlcFolder(curDlc);
+                }
             } catch (Exception e) {
                 rejectRow("keys", "Could not verify prod.keys: " + e.getMessage());
             } finally {
@@ -860,13 +893,6 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
 
     private void handleFolderPick(Uri treeUri, String kind) {
         if (treeUri == null) return;
-        try {
-            getContentResolver().takePersistableUriPermission(
-                    treeUri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            );
-        } catch (SecurityException ignored) {}
-
         File dir = resolveTreePath(treeUri);
         if (dir == null || !dir.isDirectory()) {
             String auth = treeUri.getAuthority();
@@ -927,11 +953,13 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                         selectedUpdateFile = null;
                         selectedDlcFolder = null;
                         selectedDlcFiles = new ArrayList<>();
+                        importedPackDir = null;
                         final String switchedName = cand.name;
                         runOnUiThread(() -> {
                             if (uiHandle != null) {
                                 uiHandle.setUpdateFolderSelected("", "");
                                 uiHandle.setDlcFolderSelected("", "", 0);
+                                uiHandle.setPackImported("", "");
                                 uiHandle.requestRefresh();
                             }
                             android.widget.Toast.makeText(this, "Auto-selected profile: " + switchedName, android.widget.Toast.LENGTH_SHORT).show();
@@ -953,6 +981,13 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
             return;
         }
 
+        String prevTitleId = selectedBaseTitleId;
+        if (prevTitleId != null && !prevTitleId.isEmpty() && !prevTitleId.equalsIgnoreCase(res.titleId)) {
+            importedPackDir = null;
+            runOnUiThread(() -> {
+                if (uiHandle != null) uiHandle.setPackImported("", "");
+            });
+        }
         selectedGameFolder = dir;
         selectedBaseInput = res.baseInput;
         selectedBaseTitleId = res.titleId;
@@ -1243,7 +1278,13 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                 req.gameDir = gameFolder;
                 File buildDestRoot = resolveBuildDestinationRoot(gameFolder, gameCheck.baseInput, titleId);
                 File imp = importedPackDir;
-                boolean importedInAppStorage = imp != null && new File(imp, "pack.tsv").isFile()
+                boolean impMatchesTitle = false;
+                if (imp != null && new File(imp, "pack.tsv").isFile()) {
+                    try {
+                        impMatchesTitle = titleId.equalsIgnoreCase(PackZip.titleOf(imp));
+                    } catch (Exception ignored) {}
+                }
+                boolean importedInAppStorage = impMatchesTitle
                         && (buildDestRoot == null || !imp.getAbsolutePath().startsWith(buildDestRoot.getAbsolutePath()));
                 if (buildDestRoot != null && !importedInAppStorage) {
                     req.buildDestination = buildDestRoot.getPath();
@@ -1881,12 +1922,6 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
     }
 
     private void importPackFromFolderUriAsync(Uri treeUri) {
-        try {
-            getContentResolver().takePersistableUriPermission(
-                    treeUri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            );
-        } catch (SecurityException ignored) {}
         File dir = resolveTreePath(treeUri);
         if (dir == null || !dir.isDirectory()) {
             rejectRow("pack", "Could not resolve pack folder on shared storage.");
@@ -1956,6 +1991,18 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
             notifyBusy("A build is currently running. Stop or wait for it first.");
             return;
         }
+        if (!dev.peanuts.pack.PackImport.take(wantTitleId)) {
+            notifyBusy("A pack import is already running for this game.");
+            return;
+        }
+        try {
+            importPackSourceLocked(source, target, wantTitleId);
+        } finally {
+            dev.peanuts.pack.PackImport.release(wantTitleId);
+        }
+    }
+
+    private void importPackSourceLocked(File source, File target, String wantTitleId) {
         File parent = target.getParentFile();
         if (parent == null || (!parent.isDirectory() && !parent.mkdirs())) {
             rejectRow("pack", "Cannot create destination folder for imported pack.");
