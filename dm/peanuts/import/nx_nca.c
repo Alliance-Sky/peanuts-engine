@@ -128,8 +128,15 @@ int nximport_keys(const char *prod_keys_path) {
     NxKeys nk; memset(&nk, 0, sizeof nk);
     uint8_t mk[32][16], has_mk[32] = {0}, src[6][16], has_src[6] = {0};
     char line[1024];
+    int first_line = 1;
     while (fgets(line, sizeof line, f)) {
-        char *eq = strchr(line, '='); if (!eq) continue; *eq = 0; char *k = line, *v = eq + 1; trim(k); trim(v);
+        char *p = line;
+        if (first_line) {
+            first_line = 0;
+            if ((unsigned char)p[0] == 0xEF && (unsigned char)p[1] == 0xBB && (unsigned char)p[2] == 0xBF) p += 3;
+        }
+        char *eq = strchr(p, '='); if (!eq) continue; *eq = 0; char *k = p, *v = eq + 1; trim(k); trim(v);
+        for (char *c = k; *c; c++) *c = (char)tolower((unsigned char)*c);
         if (!strcmp(k, "header_key")) { if (!nx_hex(v, nk.header_key, 32)) { nk.has_header_key = 1; } continue; }
         const char *pre[3] = { "key_area_key_application_", "key_area_key_ocean_", "key_area_key_system_" };
         for (int i = 0; i < 3; i++) {

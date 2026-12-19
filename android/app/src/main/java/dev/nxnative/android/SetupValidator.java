@@ -768,15 +768,14 @@ public final class SetupValidator {
         if (!keysReady) {
             return DlcFolderResult.fail("Select valid prod.keys first to verify DLC files.");
         }
-        File[] files = dir.listFiles();
-        if (files == null || files.length == 0) {
+        File[] topFiles = dir.listFiles();
+        if (topFiles == null || topFiles.length == 0) {
             return DlcFolderResult.fail("Folder is empty. Select a folder containing Switch DLC files.");
         }
-        Arrays.sort(files);
 
         int badMagicCount = 0;
         List<File> candidates = new ArrayList<>();
-        for (File f : files) {
+        for (File f : collectContainerFiles(dir)) {
             if (!f.isFile() || !isNspOrXciName(f.getName())) continue;
             if (!hasValidContainerMagic(f)) {
                 badMagicCount++;

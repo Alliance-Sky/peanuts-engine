@@ -386,10 +386,11 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
     @Override
     public void onSelectFirmware() {
         if (isSetupBusy()) return;
-        // Restrict picker to ZIP archives only (no */* wildcard).
+        // Allow ZIP and octet-stream (some OEM pickers tag .zip as octet-stream); strict ZIP/NCA validation runs before install.
         pickFirmwareZip.launch(new String[]{
                 "application/zip",
-                "application/x-zip-compressed"
+                "application/x-zip-compressed",
+                "application/octet-stream"
         });
     }
 
@@ -1450,17 +1451,18 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
             while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
             out.getFD().sync();
         }
-        if (dst.exists() && !dst.delete()) {
-            // Fall through to renameTo overwrite attempt
-        }
         if (!part.renameTo(dst)) {
-            try (InputStream in = new FileInputStream(part);
-                 FileOutputStream out = new FileOutputStream(dst)) {
-                byte[] buf = new byte[65536];
-                int n;
-                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-            } finally {
-                part.delete();
+            if (dst.exists()) dst.delete();
+            if (!part.renameTo(dst)) {
+                try (InputStream in = new FileInputStream(part);
+                     FileOutputStream out = new FileOutputStream(dst)) {
+                    byte[] buf = new byte[65536];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    out.getFD().sync();
+                } finally {
+                    part.delete();
+                }
             }
         }
     }
@@ -2111,7 +2113,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                     rejectRow("pack", bc.message != null ? bc.message : "Pack does not match your selected game build.");
                     return;
                 }
-                readyNow = (libProb == null || playableOlder);
+                readyNow = true;
             }
 
             // 5. Atomic swap into target (keeps .replaced until rename succeeds)
@@ -2127,9 +2129,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
             String ver = staged.version != null && !staged.version.isEmpty() ? ("v" + staged.version) : "verified";
             final String packLabel = readyNow
                     ? "Pack imported (" + ver + ") • Ready to play (no rebuild needed)"
-                    : (libProb != null && !playableOlder
-                        ? "Pack imported (" + ver + ") • Older shader library (will update shaders)"
-                        : "Pack imported (" + ver + ") • Shaders ready (skips shader build)");
+                    : "Pack imported (" + ver + ") • Shaders ready (skips shader build)";
 
             // If Game Folder is already selected and ready now, refresh its summary too
             final boolean updateGameRow = readyNow && selectedGameFolder != null;

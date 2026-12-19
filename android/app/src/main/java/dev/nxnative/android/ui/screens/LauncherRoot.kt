@@ -185,6 +185,7 @@ fun LauncherRoot(
         state.destination == LauncherDestination.SETUP &&
             state.forceSetupScreen &&
             state.isReadyToPlay &&
+            !state.setup.isVerifying &&
             !state.buildProgress.isBuilding &&
             !state.buildProgress.isPaused -> true
         else -> false
@@ -419,7 +420,7 @@ private fun SingleGameFlowWorkspace(
             ),
             navigationIcon = {
                 if (stage == SingleGameStage.SETUP && state.forceSetupScreen && state.isReadyToPlay) {
-                    IconButton(onClick = onReturnToReady) {
+                    IconButton(onClick = onReturnToReady, enabled = !state.setup.isVerifying) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to Ready Games")
                     }
                 }
@@ -451,7 +452,7 @@ private fun SingleGameFlowWorkspace(
                     )
                 }
                 if (stage == SingleGameStage.SETUP) {
-                    IconButton(onClick = onOpenSettings) {
+                    IconButton(onClick = onOpenSettings, enabled = !state.isLoading && !state.setup.isVerifying) {
                         Icon(Icons.Filled.Settings, contentDescription = "Settings")
                     }
                 }
@@ -503,7 +504,7 @@ private fun SingleGameSetupStage(
 ) {
     val tokens = LocalPeanutsTheme.current
     val context = LocalContext.current
-    var directNsp by remember { mutableStateOf(SettingsBridge.directNsp(context)) }
+    var directNsp by remember(state.globalSettings) { mutableStateOf(SettingsBridge.directNsp(context)) }
     val setup = state.setup
     val build = state.buildProgress
     val profile = state.activeProfile
@@ -572,7 +573,7 @@ private fun SingleGameSetupStage(
             ) {
                 OutlinedButton(
                     onClick = actions::onImportProfile,
-                    enabled = !setup.isVerifying && !state.buildProgress.isBuilding,
+                    enabled = !setup.isVerifying && !state.buildProgress.isBuilding && !state.buildProgress.isPaused,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     modifier = Modifier.weight(1f),
                 ) {
@@ -591,7 +592,7 @@ private fun SingleGameSetupStage(
                 if (profile?.isSetupTargetOverride == true) {
                     FilledTonalButton(
                         onClick = actions::onResetProfile,
-                        enabled = !setup.isVerifying && !state.buildProgress.isBuilding,
+                        enabled = !setup.isVerifying && !state.buildProgress.isBuilding && !state.buildProgress.isPaused,
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                     ) {
                         Icon(
@@ -616,7 +617,7 @@ private fun SingleGameSetupStage(
                 completed = setup.hasAllFilesAccess,
                 required = true,
                 enabled = rowsEnabled,
-                onClick = actions::onAllowFilesAccess,
+                onClick = { if (!setup.hasAllFilesAccess) actions.onAllowFilesAccess() },
             )
 
             SetupToggleRow(
@@ -645,7 +646,7 @@ private fun SingleGameSetupStage(
                         else -> "Select Switch prod.keys text file"
                     }
                 },
-                completed = setup.hasProdKeys,
+                completed = setup.hasProdKeys && setup.keysError.isBlank(),
                 isError = setup.keysError.isNotBlank(),
                 required = !setup.gameIsNupOrDump,
                 enabled = rowsEnabled,
@@ -662,7 +663,7 @@ private fun SingleGameSetupStage(
                         else -> "Select Switch firmware .zip archive"
                     }
                 },
-                completed = setup.hasFirmware,
+                completed = setup.hasFirmware && setup.firmwareError.isBlank(),
                 isError = setup.firmwareError.isNotBlank(),
                 required = profile?.requiresFirmwareFonts == true,
                 enabled = rowsEnabled,
@@ -720,7 +721,7 @@ private fun SingleGameSetupStage(
                 onClick = actions::onSelectDlcFolder,
             )
 
-            var showPackImportDialog by remember { mutableStateOf(false) }
+            var showPackImportDialog by rememberSaveable { mutableStateOf(false) }
 
             SetupItemRow(
                 icon = Icons.Filled.FolderOpen,
@@ -810,7 +811,7 @@ private fun SingleGameSetupStage(
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = tokens.colors.accent,
-                    contentColor = Color.Black,
+                    contentColor = tokens.colors.onAccent,
                     disabledContainerColor = tokens.colors.surfaceElevated,
                     disabledContentColor = tokens.colors.textSecondary.copy(alpha = 0.65f),
                 ),
