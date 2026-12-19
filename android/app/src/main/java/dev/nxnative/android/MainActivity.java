@@ -62,6 +62,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
     private PeanutsUiHandle uiHandle;
 
     private volatile boolean building = false;
+    private volatile boolean buildPaused = false;
     private volatile int activeBuildId = 0;
     private volatile int lastPercent = 0;
     private volatile int lastStep = 0;
@@ -284,6 +285,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
 
         uiHandle = PeanutsUiHost.attach(this, this);
         BuildPipeline.observe(buildWaitObserver);
+        reattachRunningBuild();
         handleIncomingIntent(getIntent());
     }
 
@@ -329,19 +331,28 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
     @Override
     protected void onResume() {
         super.onResume();
+        BuildPipeline.resume(this);
+        reattachRunningBuild();
         if (uiHandle != null) uiHandle.requestRefresh();
     }
 
     @Override
     protected void onDestroy() {
+        int id = activeBuildId;
+        if (id != 0) BuildPipeline.detach(id);
         BuildPipeline.unobserve(buildWaitObserver);
         super.onDestroy();
         io.shutdownNow();
     }
 
     private void syncBuildWaitState() {
+        if (building && BuildPipeline.held() && uiHandle != null) {
+            buildPaused = true;
+            uiHandle.setBuildProgress(true, true, false, lastPercent, lastStep, lastStepPercent, "Paused", "Build paused", false);
+            return;
+        }
         String wait = BuildPipeline.waitReason();
-        if (building && wait != null && uiHandle != null) {
+        if (building && !buildPaused && wait != null && uiHandle != null) {
             String msg = dev.peanuts.build.BuildQueue.waitText(wait);
             if (msg == null || msg.isEmpty()) msg = "Waiting (" + wait + ")...";
             uiHandle.setBuildProgress(true, false, false, lastPercent, lastStep, lastStepPercent, msg, msg, false);
@@ -454,6 +465,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
 
     @Override
     public void onPauseBuild() {
+        buildPaused = true;
         BuildPipeline.pause(this);
         if (uiHandle != null) {
             uiHandle.setBuildProgress(
@@ -472,10 +484,20 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
 
     @Override
     public void onResumeBuild() {
-        BuildPipeline.release(this);
-        if (BuildPipeline.running() == 0 && lastBuildRequest != null) {
+        buildPaused = false;
+        building = true;
+        dev.peanuts.build.BuildQueue q = BuildPipeline.queue(this);
+        dev.peanuts.build.BuildQueue.Item nextItem = q != null ? q.next() : null;
+        int resumeId = activeBuildId != 0 ? activeBuildId : (BuildPipeline.running() != 0 ? BuildPipeline.running() : (nextItem != null ? nextItem.id : 0));
+        if (resumeId != 0) {
+            activeBuildId = resumeId;
+            BuildPipeline.attach(resumeId, createBuildListener());
+            BuildPipeline.release(this);
+        } else if (lastBuildRequest != null) {
             startBuildRequest(lastBuildRequest);
             return;
+        } else {
+            BuildPipeline.release(this);
         }
         if (uiHandle != null) {
             uiHandle.setBuildProgress(
@@ -494,16 +516,27 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
 
     @Override
     public void onStopBuild() {
-        int id = activeBuildId;
+        int runningId = BuildPipeline.running();
+        int id = activeBuildId != 0 ? activeBuildId : runningId;
         if (id != 0) {
+            BuildPipeline.detach(id);
+        }
+        if (runningId != 0) {
             BuildPipeline.cancel(this);
-        } else {
+        } else if (id != 0) {
+            BuildPipeline.remove(this, id);
+            dev.peanuts.build.BuildQueue q = BuildPipeline.queue(this);
+            if (q != null && q.held() && q.next() == null) {
+                q.release();
+            }
+        } else if (BuildPipeline.held() || (BuildPipeline.queue(this) != null && BuildPipeline.queue(this).next() != null)) {
             BuildPipeline.cancelAll(this);
         }
         building = false;
+        buildPaused = false;
         activeBuildId = 0;
         if (uiHandle != null) {
-            uiHandle.setBuildProgress(false, false, false, 0, 0, -1, "", "Build stopped.", true);
+            uiHandle.setBuildProgress(false, false, false, 0, 0, -1, "", "Build stopped.", false);
         }
     }
 
@@ -1321,6 +1354,17 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
     // ---- Game Launch + Issue #514 ModdedBuild Safety Gate ----
 
     private void launchGame(Game g) {
+        if (g == null || g.titleId == null || g.titleId.trim().isEmpty()
+                || g.gameDir == null || g.gameDir.trim().isEmpty()
+                || g.packDir == null || g.packDir.trim().isEmpty()) {
+            Toast.makeText(this, "Game files or pack path are missing. Rebuild from Setup.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (!hasAllFilesAccess()) {
+            Toast.makeText(this, "All files access is required to launch games.", Toast.LENGTH_LONG).show();
+            onAllowFilesAccess();
+            return;
+        }
         io.execute(() -> {
             String packPath = g.packDir;
             boolean modsNotReady = false;
@@ -1344,6 +1388,16 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
 
             final String resolvedPack = packPath;
             final boolean warnMods = modsNotReady;
+            File gameCheck = new File(g.gameDir);
+            File packCheck = resolvedPack != null ? new File(resolvedPack) : null;
+            if (!gameCheck.exists() || packCheck == null || !packCheck.isDirectory()) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    Toast.makeText(this, "Game files or built pack are missing. Rebuild from Setup.", Toast.LENGTH_LONG).show();
+                    if (uiHandle != null) uiHandle.requestRefresh();
+                });
+                return;
+            }
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 if (warnMods) {
@@ -1361,13 +1415,20 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
     }
 
     private void startWithDriver(Game g, String packPath) {
+        if (g == null || g.titleId == null || g.gameDir == null || packPath == null) {
+            Toast.makeText(this, "Cannot start game: missing launch parameters.", Toast.LENGTH_LONG).show();
+            return;
+        }
         Intent i = new Intent(this, GameActivity.class)
                 .putExtra("title_id", g.titleId)
-                .putExtra("name", g.name)
+                .putExtra("name", g.name != null ? g.name : "")
                 .putExtra("game", g.gameDir)
                 .putExtra("pack", packPath);
-        Screens.startGame(this, i);
-        GameReturn.remember(this, g.titleId, g.name, g.gameDir, packPath);
+        if (Screens.startGame(this, i)) {
+            GameReturn.remember(this, g.titleId, g.name, g.gameDir, packPath);
+        } else {
+            Toast.makeText(this, "Could not launch game activity.", Toast.LENGTH_LONG).show();
+        }
     }
 
     // ---- Helpers ----
@@ -1657,6 +1718,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
 
     private void handleIncomingIntent(Intent raw) {
         if (raw == null) return;
+        if (GameReturn.back(this, raw)) return;
         String frontendGame = raw.getStringExtra("frontend_game");
         if (frontendGame != null && !frontendGame.isEmpty()) {
             File dir = new File(frontendGame);
@@ -1747,10 +1809,35 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
         return "About " + min + " minutes left";
     }
 
-    private void startBuildRequest(BuildRequest req) {
-        activeBuildId = BuildPipeline.start(this, req, new BuildListener() {
+    private void reattachRunningBuild() {
+        int runningId = BuildPipeline.running();
+        boolean held = BuildPipeline.held();
+        dev.peanuts.build.BuildQueue q = BuildPipeline.queue(this);
+        if (runningId != 0) {
+            activeBuildId = runningId;
+            building = true;
+            buildPaused = held;
+            BuildPipeline.attach(runningId, createBuildListener());
+            if (held && uiHandle != null) {
+                uiHandle.setBuildProgress(true, true, false, lastPercent, lastStep, lastStepPercent, "Paused", "Build paused", false);
+            }
+        } else if (held && q != null && q.next() != null) {
+            dev.peanuts.build.BuildQueue.Item heldItem = q.next();
+            activeBuildId = heldItem.id;
+            building = true;
+            buildPaused = true;
+            BuildPipeline.attach(heldItem.id, createBuildListener());
+            if (uiHandle != null) {
+                uiHandle.setBuildProgress(true, true, false, lastPercent, lastStep, lastStepPercent, "Paused", "Build paused", false);
+            }
+        }
+    }
+
+    private BuildListener createBuildListener() {
+        return new BuildListener() {
             @Override
             public void progress(String step, int percent, String detail) {
+                if (!building || buildPaused || BuildPipeline.held()) return;
                 int activeStep = resolveActiveBuildStep(step, detail);
                 double frac = BuildPipeline.stageFraction();
                 int stepPct = frac >= 0
@@ -1758,6 +1845,7 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                         : ("import".equals(step) ? Math.max(0, Math.min(99, percent)) : -1);
                 String eta = formatEtaText(BuildPipeline.leftMs());
                 runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || !building || buildPaused || BuildPipeline.held()) return;
                     lastPercent = percent;
                     lastStep = activeStep;
                     lastStepPercent = stepPct;
@@ -1773,7 +1861,17 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
             @Override
             public void done(boolean ok, String message, String code) {
                 runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (!ok && (buildPaused || BuildPipeline.held())) {
+                        building = true;
+                        buildPaused = true;
+                        if (uiHandle != null) {
+                            uiHandle.setBuildProgress(true, true, false, lastPercent, lastStep, lastStepPercent, "Paused", "Build paused", false);
+                        }
+                        return;
+                    }
                     building = false;
+                    buildPaused = false;
                     activeBuildId = 0;
                     if (uiHandle != null) {
                         uiHandle.setBuildProgress(
@@ -1791,7 +1889,16 @@ public class MainActivity extends ComponentActivity implements LauncherActions {
                     }
                 });
             }
-        });
+        };
+    }
+
+    private void startBuildRequest(BuildRequest req) {
+        building = true;
+        buildPaused = false;
+        activeBuildId = BuildPipeline.start(this, req, createBuildListener());
+        if (activeBuildId == 0) {
+            building = false;
+        }
     }
 
 

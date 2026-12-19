@@ -54,8 +54,10 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
@@ -1025,6 +1027,30 @@ private fun SingleGameBuildingStage(
                 }
             }
 
+            var showStopConfirm by remember { mutableStateOf(false) }
+            if (showStopConfirm) {
+                AlertDialog(
+                    onDismissRequest = { showStopConfirm = false },
+                    title = { Text("Stop build?") },
+                    text = { Text("Stopping will cancel the current build progress. You can start it again later from Setup.") },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                showStopConfirm = false
+                                actions.onStopBuild()
+                            },
+                        ) {
+                            Text("Stop build")
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showStopConfirm = false }) {
+                            Text("Keep building")
+                        }
+                    },
+                )
+            }
+
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier
@@ -1051,7 +1077,7 @@ private fun SingleGameBuildingStage(
                 }
 
                 OutlinedButton(
-                    onClick = actions::onStopBuild,
+                    onClick = { showStopConfirm = true },
                     shape = RoundedCornerShape(16.dp),
                     border = BorderStroke(1.dp, tokens.colors.borderSubtle),
                     colors = ButtonDefaults.outlinedButtonColors(
