@@ -191,12 +191,15 @@ public final class ProfileOverrideJvmTest {
             }
             check(rejectedWrongBinId, "mismatched profile.bin title_id rejected");
 
-            // 9. remove & clear
+            // 9. remove & clear (clear resets Setup target while preserving saved profiles; remove deletes a profile)
             ProfileOverride.remove(filesDir, idA);
             check(!ProfileOverride.isActive(idA), "removed A is inactive");
             check(ProfileOverride.isActive(idB), "B survives removing A");
             ProfileOverride.clear(filesDir);
-            check(!ProfileOverride.hasOverride(), "clear removes all overrides");
+            check(ProfileOverride.activeTitleId().isEmpty(), "clear resets Setup target");
+            check(ProfileOverride.isActive(idB), "clear preserves saved profile B");
+            ProfileOverride.remove(filesDir, idB);
+            check(!ProfileOverride.hasOverride(), "removing last profile leaves no overrides");
 
             System.out.println("ok " + n);
         } finally {
